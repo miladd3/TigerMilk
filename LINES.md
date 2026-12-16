@@ -25,7 +25,10 @@
 ## Command
 
 ```sh
-git ls-files | grep -v package-lock.json | xargs cat | wc -l
+git ls-files | grep -v -e package-lock.json -e '^LINES.md$' | xargs cat | wc -l
 ```
 
-Lines are counted as newline characters, as `wc -l` does. This file was added after the count, so it is not included.
+Run at commit `01cbd5e` this prints 21014. `LINES.md` is excluded because it is the report itself.
+Without that exclusion, the plain command `git ls-files | grep -v package-lock.json | xargs cat | wc -l`
+also counts this file's own lines, so it prints a larger number once `LINES.md` is committed.
+Lines are counted as newline characters, as `wc -l` does.
