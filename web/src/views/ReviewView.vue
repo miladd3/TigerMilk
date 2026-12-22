@@ -128,6 +128,7 @@ async function onDecide(decision: Decision, comment?: string) {
     void fixes.load()
     // A task's review hands back to the pipeline: show the task next.
     if (review.value?.taskId) router.push(`/tasks/${review.value.taskId}`)
+    else if (review.value?.discussionId) router.push(`/discussions/${review.value.discussionId}`)
   } catch (e) {
     decideError.value = (e as Error).message
   }
@@ -247,7 +248,7 @@ function toggleClass() {
           :comments="fixes.comments.value"
           :fix-saving="fixes.saving.value"
           :fix-error="fixes.error.value"
-          :can-send-fixes="!!review.taskId"
+          :can-send-fixes="!!(review.taskId || review.discussionId)"
           @send="ask.send"
           @focus="ask.focus"
           @close="notesOpen ? closeAsk() : dismissSheet()"

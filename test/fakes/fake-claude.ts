@@ -6,7 +6,7 @@ import { dirname, join, matchesGlob } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 
-export type Kind = 'spec' | 'implement' | 'review' | 'overview' | 'labels' | 'flow' | 'ask'
+export type Kind = 'spec' | 'implement' | 'review' | 'overview' | 'labels' | 'flow' | 'ask' | 'discuss' | 'draft'
 export interface Step {
   kind: Kind
   /** Apply only to the nth call of this kind (1-based). Omit for every call. */
@@ -15,10 +15,12 @@ export interface Step {
   action?: 'limit' | 'error' | 'question' | 'fail_review' | 'empty' | 'linger'
   /** For limit: reset this many ms from now (omit to give no reset time). */
   resetInMs?: number
-  /** For implement: files to write (path → content). */
+  /** For implement and discuss: files to write (path → content). */
   writeFiles?: Record<string, string>
   /** Replace the structured output. */
   output?: unknown
+  /** For discuss: the reply. */
+  text?: string
   sleepMs?: number
 }
 
@@ -59,6 +61,8 @@ const kind: Kind = schemaText.includes('touchMap') ? 'spec'
   : schemaText.includes('overall') ? 'overview'
   : schemaText.includes('"steps"') ? 'flow'
   : schemaText.includes('labels') ? 'labels'
+  : schemaText.includes('"body"') ? 'draft'
+  : flag('--append-system-prompt')?.includes('Factory discussion') ? 'discuss'
   : 'ask'
 const resume = flag('--resume')
 const session = resume ?? randomUUID()
@@ -80,7 +84,7 @@ const firstForMarker = !!markerLine && kind === 'implement' &&
 const step: Step = firstForMarker
   ? { kind, action: marker as 'limit' | 'question', resetInMs: 4000 }
   : script.find((s) => s.kind === kind && (s.nth === undefined || s.nth === nth)) ?? { kind }
-if (kind === 'implement' && /\[fake:slow\]/.test(prompt) && !step.sleepMs) step.sleepMs = 6000
+if ((kind === 'implement' || kind === 'discuss') && /\[fake:slow\]/.test(prompt) && !step.sleepMs) step.sleepMs = 6000
 const control = existsSync(join(dir, 'control.json')) ? JSON.parse(readFileSync(join(dir, 'control.json'), 'utf8')) : {}
 
 const out = (o: unknown) => process.stdout.write(JSON.stringify(o) + '\n')
@@ -91,6 +95,13 @@ if (kind === 'implement' || kind === 'spec') {
   const note = resume ? 'Picking up where I stopped, with your feedback.' : kind === 'spec' ? 'Reading the repo to write the spec.' : 'Reading the code before changing it.'
   out({ type: 'assistant', message: { content: [{ type: 'text', text: note }] }, session_id: session })
 }
+
+/** Live text, as with --include-partial-messages. */
+function stream(s: string) {
+  if (!args.includes('--include-partial-messages')) return
+  for (const piece of s.match(/[\s\S]{1,40}/g) ?? []) out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: piece } }, parent_tool_use_id: null, session_id: session })
+}
+if (kind === 'discuss' && step.sleepMs) stream('Let me look at')
 
 if (step.sleepMs) await new Promise((r) => setTimeout(r, step.sleepMs))
 
@@ -115,6 +126,13 @@ function write(files: Record<string, string>) {
     out({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Write', input: { file_path: p } }] }, session_id: session })
   }
 }
+
+// A page that checks what it can reach, so the tests can see that it is sealed off.
+const PAGE = `<!doctype html>
+<html><head><title>Retry timeline</title><style>.bar { height: 24px; background: var(--accent) } button { min-height: 36px }</style></head>
+<body><p>Three tries, 7 seconds.</p><div class="bar"></div><p id="sealed"></p>
+<button onclick="this.after(Object.assign(document.createElement('div'), { style: 'height: 300px', id: 'more', textContent: 'More' }))">More</button>
+<script>try { localStorage.getItem('x'); sealed.textContent = 'open' } catch { sealed.textContent = 'sealed' }</script></body></html>`
 
 let data: unknown
 let text = ''
@@ -170,6 +188,19 @@ switch (kind) {
       { text: 'Stripe is called with an idempotency key', file: 'src/billing/stripe.ts', symbol: 'createStripeCharge' },
       { text: 'A refund is issued on failure', file: 'src/billing/stripe.ts', symbol: 'refundCharge' },
     ] }
+    break
+  // Asked to fix something it changes a file, asked for a page it draws one, otherwise it just talks.
+  case 'discuss': {
+    const said = prompt.split('\n\n').at(-1)!
+    if (step.writeFiles || /\bfix\b/i.test(said)) write(step.writeFiles ?? { 'src/billing/feature.ts': `export const attempts = ${nth}\n` })
+    text = step.text ?? (/\bpage\b/i.test(said) ? `Here it is.\n\n\`\`\`html\n${PAGE}\n\`\`\`\n\nThe wait doubles each time.`
+      : /\bfix\b/i.test(said) ? 'Fixed in `src/billing/feature.ts`.'
+      : resume ? 'Yes, that works too.' : 'It **retries** up to 3 times.\n\n| Try | Wait |\n| --- | --- |\n| 1 | 1 s |\n| 2 | 2 s |')
+    stream(text)
+    break
+  }
+  case 'draft':
+    data = { title: 'Retry failed charges', body: 'Retry a failed charge up to 3 times.\n\n- wait 1 s, 2 s, 4 s' }
     break
   case 'ask':
     text = resume ? 'Follow-up: yes, see `src/billing/charge.ts:12`.' : 'It **retries** up to 3 times.\n\n- see `src/billing/retry.ts:5`'

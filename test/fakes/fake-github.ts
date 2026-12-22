@@ -23,7 +23,14 @@ export function startFakeGitHub(opts: { repos: Record<string, string>; token: st
   const pulls = new Map<string, FakePull[]>()
   const requests: { method: string; path: string; auth?: string }[] = []
 
-  const json = (p: FakePull, slug: string) => ({
+  /** Like GitHub: a push to the branch moves the open pull request's head. */
+  function followBranch(p: FakePull, slug: string) {
+    if (p.state !== 'open') return
+    try {
+      g(opts.repos[slug], 'update-ref', `refs/pull/${p.number}/head`, g(opts.repos[slug], 'rev-parse', '--verify', '-q', `refs/heads/${p.head}`))
+    } catch { /* branch deleted: the head stays */ }
+  }
+  const json = (p: FakePull, slug: string) => (followBranch(p, slug), {
     number: p.number, title: p.title, body: p.body, state: p.state, merged: p.merged, merged_at: p.merged ? new Date().toISOString() : null,
     html_url: `https://github.example/${slug}/pull/${p.number}`,
     base: { ref: p.base }, head: { ref: p.head, sha: g(opts.repos[slug], 'rev-parse', `refs/pull/${p.number}/head`) },

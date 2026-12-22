@@ -62,6 +62,7 @@ function sendChanges() {
       <div class="review-header-links">
         <button v-if="review.overview" class="review-header-link" type="button" @click="expanded = !expanded">{{ expanded ? 'Less' : 'More' }}</button>
         <RouterLink v-if="review.taskId" class="review-header-link" :to="`/tasks/${review.taskId}`">Task #{{ review.taskId }}</RouterLink>
+        <RouterLink v-if="review.discussionId" class="review-header-link" :to="`/discussions/${review.discussionId}`">Discussion</RouterLink>
         <a v-if="review.pr" class="review-header-link" :href="review.pr.url" target="_blank" rel="noopener">PR #{{ review.pr.number }} on GitHub</a>
       </div>
     </div>
@@ -87,7 +88,7 @@ function sendChanges() {
 
     <form v-if="changesOpen" class="review-header-changes" @submit.prevent="sendChanges">
       <label class="review-header-changes-label" for="review-header-comment">
-        What should change?{{ review.taskId ? ` The agent gets this${openFixes ? `, your ${openFixes} fix${openFixes === 1 ? '' : 'es'}` : ''} and your Ask notes.` : '' }}
+        What should change?{{ review.taskId || review.discussionId ? ` The agent gets this${openFixes ? `, your ${openFixes} fix${openFixes === 1 ? '' : 'es'}` : ''}${review.taskId ? ' and your Ask notes' : ''}.` : '' }}
       </label>
       <textarea id="review-header-comment" ref="commentInput" v-model="comment" class="review-header-changes-input" rows="3" />
       <div class="review-header-changes-actions">

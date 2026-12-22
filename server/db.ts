@@ -76,6 +76,21 @@ db.exec(`
     id INTEGER PRIMARY KEY, review_key TEXT NOT NULL, file TEXT NOT NULL, line INTEGER, symbol TEXT,
     text TEXT NOT NULL, source TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', at TEXT NOT NULL);
 
+  CREATE TABLE IF NOT EXISTS discussions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, repo_id INTEGER NOT NULL REFERENCES repos(id),
+    title TEXT NOT NULL, agent TEXT NOT NULL, status TEXT NOT NULL, base TEXT NOT NULL,
+    branch TEXT, worktree TEXT, session_id TEXT, limit_until INTEGER,
+    pr_number INTEGER, pr_url TEXT, pr_state TEXT, pushed_sha TEXT, review_key TEXT, checks TEXT,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+
+  CREATE TABLE IF NOT EXISTS discussion_messages (
+    id INTEGER PRIMARY KEY, discussion_id INTEGER NOT NULL REFERENCES discussions(id),
+    role TEXT NOT NULL, text TEXT NOT NULL, answered INTEGER NOT NULL DEFAULT 1, at TEXT NOT NULL);
+
+  CREATE TABLE IF NOT EXISTS html_cards (
+    key TEXT PRIMARY KEY, message_id INTEGER NOT NULL REFERENCES discussion_messages(id),
+    n INTEGER NOT NULL, title TEXT NOT NULL, html TEXT NOT NULL);
+
   CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
   CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
@@ -87,6 +102,7 @@ function addColumn(table: string, column: string, type: string) {
   if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
 }
 addColumn('tasks', 'parent_id', 'INTEGER')
+addColumn('tasks', 'discussion_id', 'INTEGER')
 /** The spec as the agent wrote it, before the human edited it on the page. */
 addColumn('specs', 'original', 'TEXT')
 /** Set when the approval came from a message typed on the task (the timeline shows the message instead). */

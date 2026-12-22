@@ -14,6 +14,7 @@ On top of the pipeline, a task is a conversation (the home page is a prompt box;
 - **Edit the spec at its gate**: goal, criteria, and each touch-map path as Important, Boring or Don't touch. A class you pick wins in the review. Locked paths (files or globs) are listed in the agent's prompt, and any change to them is reverted after the run, logged, and sent back to the agent. Unlock from the task page.
 - **Preview**: with `preview.command` in `factory.yaml`, Factory runs the task's branch (and, to compare, the base branch) on a free `$PORT` and shows it in the page.
 - **Fix this** in the review: click a line number, or "Fix this…" on a name, to save a change request. Open fixes go to the agent with Request changes and block Approve until then.
+- **Discussions**: talk freely to `claude` or `codex` about a repository, see HTML pages it draws as cards in the chat, and turn the talk into a pull request or a pipeline task (SPEC §6.5).
 - **What next?** on a merged task starts a follow-up task from what you type and the AI review's leftover notes.
 
 Every page works on a phone (FRONTEND.md §7).
@@ -92,6 +93,7 @@ Server environment variables:
 | `FACTORY_MODEL_CODEX` | codex default | codex model |
 | `GITHUB_TOKEN` | none | Instead of connecting GitHub on the welcome page. For PR review, push and PR creation (fine-grained token: contents and pull requests read/write) |
 | `FACTORY_ANTHROPIC_API_KEY` | none | Only for `on_limit: api_key`; passed to the `claude` CLI, never stored |
+| `FACTORY_MAX_DISCUSSIONS` | `2` | How many discussions can be answered at the same time, next to the task runs |
 | `FACTORY_NOTIFY_URL` | none | Webhook for pause/resume and "needs you" notifications (ntfy-compatible POST) |
 | `FACTORY_WINDOW_TOKENS` | none | Token budget of one plan window, used only when a CLI doesn't report its usage |
 | `FACTORY_ALLOWED_HOSTS` | none | Extra host names (comma separated) the UI may be opened by when no password is set. Without a password, only IP addresses, `localhost` and Tailscale `*.ts.net` names are accepted (protection against DNS rebinding) |
