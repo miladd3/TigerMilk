@@ -74,7 +74,7 @@ export function createClaude(report: UsageReporter): Provider {
 
     run<T>(req: AgentRequest): Promise<AgentResult<T>> {
       // No Factory secrets in the agent's environment; plan runs never fall back to a key by accident.
-      const childEnv = safeEnv({ ANTHROPIC_API_KEY: req.apiKey })
+      const childEnv = safeEnv()
 
       return new Promise((resolve, reject) => {
         const proc = spawn(env.claudeBin, claudeArgs(req), { cwd: req.cwd, env: childEnv, detached: true })
@@ -120,7 +120,7 @@ export function createClaude(report: UsageReporter): Provider {
             const resetsAt = (top?.resetsAt ?? info.resetsAt) ? (top?.resetsAt ?? info.resetsAt) * 1000 : undefined
             const limited = info.status === 'rejected'
             if (limited) rejectedUntil = typeof info.resetsAt === 'number' ? info.resetsAt * 1000 : resetsAt
-            if (!req.apiKey) report('claude', { utilization: top ? top.utilization! * 100 : undefined, resetsAt, limited })
+            report('claude', { utilization: top ? top.utilization! * 100 : undefined, resetsAt, limited })
           } else if (ev.type === 'stream_event') {
             const d = ev.event?.delta
             if (!ev.parent_tool_use_id && d?.type === 'text_delta' && d.text) req.onDelta?.(d.text)
@@ -178,7 +178,7 @@ export function createClaude(report: UsageReporter): Provider {
           const u = result.usage ?? {}
           const tokens = (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
           const costUsd = Number(result.total_cost_usd ?? 0)
-          if (!req.apiKey) report('claude', {}, tokens)
+          report('claude', {}, tokens)
           let data = result.structured_output
           if (req.schema && data === undefined) {
             try {

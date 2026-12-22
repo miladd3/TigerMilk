@@ -6,7 +6,7 @@ const repos = ref<Repo[]>([])
 const STORAGE_KEY = 'factory.repo'
 const currentId = ref<number | null>(Number(localStorage.getItem(STORAGE_KEY)) || null)
 
-/** Registered repos and the one the board shows (remembered in this browser). */
+/** Registered repos and the chosen one (remembered in this browser). */
 export function useRepos() {
   const current = computed(() => repos.value.find((r) => r.id === currentId.value) ?? repos.value[0] ?? null)
   async function load() {

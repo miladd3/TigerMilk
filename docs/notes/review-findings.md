@@ -15,9 +15,7 @@ Fixed (tests in test/api/hardening.test.ts, test/unit/codex.test.ts):
 
 Still open (known, not fixed):
 - `reserve_for_review` stops new background runs from starting; a run already going can use the reserve.
-- The `api_key` monthly cap is soft: cost of failed runs isn't counted and parallel runs can pass the check together.
 - Symbols are resolved by name (tree-sitter only, no LSP): common names like `get` or `__init__` can show another file's label.
 - Review worktrees (`data/worktrees/review-*`) are never cleaned up.
 - A PR GitHub refuses to merge (conflict) has no "send back to implementing" action; only Delete or merging on GitHub.
 - The spec stage reads the main checkout as it is, not the base branch.
-- `switch_agent` moves new stages; runs already waiting for the limit stay on their provider.

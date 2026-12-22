@@ -95,14 +95,3 @@ export function utilization(p: ProviderName): { value: number; source: 'cli' | '
   }
   return undefined
 }
-
-export function apiSpendThisMonth(): number {
-  return db.get<{ usd: number }>('SELECT usd FROM api_spend WHERE month = ?', new Date().toISOString().slice(0, 7))?.usd ?? 0
-}
-
-export function addApiSpend(usd: number) {
-  if (!usd) return
-  const m = new Date().toISOString().slice(0, 7)
-  db.run('INSERT INTO api_spend (month, usd) VALUES (?, ?) ON CONFLICT(month) DO UPDATE SET usd = usd + excluded.usd', m, usd)
-  changed()
-}

@@ -1,3 +1,0 @@
-on_limit switch_agent and api_key must also apply to stages that start while a provider is paused, not only to the run that hit the limit.
-
-Found by the API tests: after the implement run switched to codex (or went to the API key), the following verify run was queued on the still-paused claude and waited the whole window. Fix: `chooseAgent` picks the other provider for new stages while the preferred one is paused (switch_agent), and `useApiKey` runs claude stages on the key while claude is paused (api_key). API-key jobs skip the plan pause and the reserve check in the queue, because they don't use the plan.

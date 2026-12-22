@@ -49,7 +49,7 @@ Everything else is done by AI.
 ```mermaid
 flowchart LR
     subgraph Browser["Browser (laptop / phone via Tailscale)"]
-        UI[Web UI<br/>board · spec · review]
+        UI[Web UI<br/>tasks · spec · review]
     end
 
     subgraph Server["Home server — one Docker container"]
@@ -78,7 +78,7 @@ flowchart LR
 
 **In words:**
 
-- The **server** holds the board and state (SQLite).
+- The **server** holds the tasks and their state (SQLite).
 - The **queue** starts agent runs, puts interactive requests first, and pauses and resumes runs when the plan limit is hit (§8.2).
 - **Agents** are the official `claude` and `codex` programs, logged in once on the server. Each task gets its own **git worktree**, so tasks don't collide.
 - **Code intel** parses the code (tree-sitter, language servers). It gives Ask the code around a change, call graphs and citation checks.
@@ -238,7 +238,7 @@ A place to talk to an agent (`claude` or `codex`) about a repository without sta
 
 ## 7. Configuration: `factory.yaml`
 
-This file lives in the repo and is reviewed like code. The UI reads and edits the same file.
+This file lives in the repo and is reviewed like code. The UI shows and edits the same text.
 
 ```yaml
 version: 1
@@ -255,8 +255,6 @@ spec:
 limits:
   max_parallel_runs: 2
   reserve_for_review: 85%  # background runs stop here; the rest is for questions
-  on_limit: wait           # wait | switch_agent | api_key
-  api_key_monthly_cap: 20  # USD, only used when on_limit: api_key
   max_retries: 3           # for real errors; limit pauses don't count
 
 importance:                # first matching rule wins
@@ -343,7 +341,6 @@ We **don't** call model APIs ourselves and we **don't** read or store login toke
 | --------- | ----------------------------------------------------------- | ----------------------------- |
 | Anthropic | `@anthropic-ai/claude-agent-sdk` → local `claude` binary    | `claude auth login` on server |
 | OpenAI    | `codex app-server` (JSON-RPC)                               | `codex login` (device code)   |
-| Optional  | API key backend                                             | key in server settings        |
 
 This is the same approach T3 Code uses.
 
@@ -368,14 +365,6 @@ stateDiagram-v2
 ```
 
 **Keeping the review UI usable:** Ask and explanations you ask for are short and the user is waiting for them, so they always go **before** background runs in the queue. Background runs stop at `reserve_for_review` (e.g. 85% of the plan window), leaving the rest for interactive use. The usage % comes from the CLI when it reports it; otherwise the server estimates it from tokens used in the current window.
-
-**What to do at the limit** (`on_limit` in `factory.yaml`):
-
-| Option         | What happens                                                         |
-| -------------- | -------------------------------------------------------------------- |
-| `wait`         | Default. Pause and resume at reset.                                  |
-| `switch_agent` | Send waiting stages to the other provider (e.g. codex) if logged in. |
-| `api_key`      | Continue on an API key, up to a monthly `$` cap, then `wait`.        |
 
 **Still in place:**
 
@@ -480,7 +469,7 @@ erDiagram
 flowchart LR
     M1["<b>M1 · Review UI (MVP)</b><br/>point at any branch/PR<br/>why · what you asked · ask · important/boring"]
     M2["<b>M2 · Agents</b><br/>claude/codex runner<br/>worktrees · usage limiter"]
-    M3["<b>M3 · Pipeline</b><br/>board · spec + touch map<br/>gates · factory.yaml"]
+    M3["<b>M3 · Pipeline</b><br/>spec + touch map<br/>gates · factory.yaml"]
     M4["<b>M4 · Team + sync (later)</b><br/>accounts · GitHub Issues / Linear<br/>per-user logins only"]
     M1 --> M2 --> M3 --> M4
 ```
@@ -506,7 +495,7 @@ Runner for `claude` and `codex`, worktrees, queue, usage meter, pause and resume
 
 ### M3 — Pipeline
 
-Board, spec with touch map, the three gates, verify commands, PR creation.
+Spec with touch map, the three gates, verify commands, PR creation.
 
 ### M4 — Team and sync
 

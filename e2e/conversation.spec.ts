@@ -1,7 +1,7 @@
 // The task as a conversation: edit and lock the spec, steer a running agent, ask for fixes in the review,
 // continue from a merged task, and try the branch in the preview. Desktop and phone.
 import { test, expect, type Page } from '@playwright/test'
-import { addRepoAndPick, createTask, expectNoSideScroll, expectTapTargets, fixture, isMobile } from './fixture.ts'
+import { addRepoAndPick, approveSpec, createTask, expectNoSideScroll, expectTapTargets, fixture, isMobile, scrollAndClick } from './fixture.ts'
 
 async function waitForReview(page: Page) {
   const open = page.getByRole('link', { name: 'Open review' })
@@ -16,11 +16,11 @@ test('edit the spec, steer the build, send fixes, continue', async ({ page }, in
   await createTask(page, `Talk to it [fake:slow] [fake:notes] ${info.project.name}`)
 
   // #4: the spec is editable at its gate; lock the test file.
-  await page.getByRole('radiogroup', { name: 'How to treat src/billing/feature.test.ts' }).getByRole('radio', { name: "Don't touch" }).click()
+  await scrollAndClick(page.getByRole('radiogroup', { name: 'How to treat src/billing/feature.test.ts' }).getByRole('radio', { name: "Don't touch" }))
   await expect(page.locator('.spec-editor-count')).toContainText('1 edit')
   await expectNoSideScroll(page)
   if (mobile) await expectTapTargets(page, '.spec-editor button:visible')
-  await page.getByRole('button', { name: 'Approve with your edits' }).click()
+  await approveSpec(page, 'Approve with your edits')
 
   // #1: type while the agent works; it stops, reads it, and goes on in the same session.
   const box = page.getByLabel('Message the agent')
@@ -73,7 +73,7 @@ test('preview: the task branch next to the base branch', async ({ page }, info) 
   const fx = fixture(info)
   await addRepoAndPick(page, fx.talk)
   await createTask(page, `Preview it ${info.project.name}`)
-  await page.getByRole('button', { name: 'Approve spec' }).click()
+  await approveSpec(page)
   await waitForReview(page)
 
   // #5: the running app for the branch, started by preview.command.

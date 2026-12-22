@@ -1,6 +1,6 @@
 # Factory build plan (M1–M3, single user)
 
-Source of truth: SPEC.md v0.2 and FRONTEND.md. The prototype in `prototype/` is reference only.
+Source of truth: SPEC.md v0.2 and FRONTEND.md. This is the plan as it was built; the prototype, the board, the settings form and the `on_limit` modes were removed later.
 
 ## Stack (kept from the prototype)
 

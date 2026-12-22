@@ -5,10 +5,10 @@ A self-hosted software factory for one developer (see [SPEC.md](SPEC.md)). AI ag
 This build covers milestones M1–M3:
 
 - **M1 review UI**: any local branch or GitHub pull request. Important files in full, boring files collapsed with an AI summary (rules from `factory.yaml`, AI flags, your override). Why each file changed, and a card on each change with the reason and the line that proves it; what you asked the agent, matched to the changes it wrote, with a warning on files nobody asked for; Ask about a change or a file, saved as review notes. tree-sitter code intel for TypeScript/JavaScript, Python and Rust.
-- **M2 agents**: `claude` (stream-json) and `codex` (`app-server`) runners, one git worktree per task, a queue where Ask and explanations you ask for always go first, background runs that stop at `reserve_for_review`, and pause/resume of the same agent session at the plan limit (SPEC §8.2), with `wait`, `switch_agent` and `api_key` modes.
-- **M3 pipeline**: board, spec with touch map, the three gates (spec, code review, merge), verify commands plus an AI second-opinion review, PR creation, merge, and a `factory.yaml` editor (form or raw YAML).
+- **M2 agents**: `claude` (stream-json) and `codex` (`app-server`) runners, one git worktree per task, a queue where Ask and explanations you ask for always go first, background runs that stop at `reserve_for_review`, and pause/resume of the same agent session at the plan limit (SPEC §8.2).
+- **M3 pipeline**: spec with touch map, the three gates (spec, code review, merge), verify commands plus an AI second-opinion review, PR creation, merge, and a `factory.yaml` editor.
 
-On top of the pipeline, a task is a conversation (the home page is a prompt box; the board moved to `/board`):
+On top of the pipeline, a task is a conversation (the home page is a prompt box, with every task below it):
 
 - **Type on a task at any time.** What a message does depends on the state: while an agent works it is stopped, given the message, and resumed in the same session; at the spec gate it asks for a new draft; when blocked it answers; at review or merge it sends the code back; on a failed task it retries with it.
 - **Read the spec as a page**: the agent writes HTML with diagrams (or Markdown, `spec.format` in `factory.yaml`). Ask about it in a chat, say what to change to get a new draft, or go back to an earlier one.
@@ -29,7 +29,7 @@ npm install
 npm run factory          # builds the UI and serves http://127.0.0.1:4317
 ```
 
-Then on the board, add a repository path (a local clone). For a quick look without your own repo:
+Then on the home page, add a repository path (a local clone). For a quick look without your own repo:
 
 ```bash
 npm run demo             # creates data/demo/shop with branch factory/retry-charges
@@ -93,7 +93,6 @@ Server environment variables:
 | `FACTORY_MODEL_FAST` / `FACTORY_MODEL_SMART` | `haiku` / `sonnet` | claude models for the explanations on the review page and for everything else |
 | `FACTORY_MODEL_CODEX` | codex default | codex model |
 | `GITHUB_TOKEN` | none | Instead of connecting GitHub on the welcome page. For PR review, push and PR creation (fine-grained token: contents and pull requests read/write) |
-| `FACTORY_ANTHROPIC_API_KEY` | none | Only for `on_limit: api_key`; passed to the `claude` CLI, never stored |
 | `FACTORY_MAX_DISCUSSIONS` | `2` | How many discussions can be answered at the same time, next to the task runs |
 | `FACTORY_SESSIONS` | on | `0` stops the review from reading the session logs of Claude Code, Codex and Copilot on this machine to find what was asked (reviews of tasks don't need them) |
 | `FACTORY_VSCODE_USER` | found by itself | VS Code `User` folder with the Copilot chats, when it is not in the usual place |
@@ -162,4 +161,4 @@ cd /path/to/factory && GITHUB_TOKEN=github_pat_... npm run factory
 
 ## Layout
 
-`server/` (Node, `node:http`, `node:sqlite`, TypeScript run directly), `web/` (Vue 3 + Vite + CodeMirror 6), `shared/types.ts`, `test/` (unit and API tests, fakes), `e2e/` (Playwright), `docs/notes/` (decisions and surprises, one per file), `prototype/` (the earlier M1 prototype, kept for reference).
+`server/` (Node, `node:http`, `node:sqlite`, TypeScript run directly), `web/` (Vue 3 + Vite + CodeMirror 6), `shared/types.ts`, `test/` (unit and API tests, fakes), `e2e/` (Playwright), `docs/notes/` (decisions and surprises, one per file).

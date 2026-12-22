@@ -46,7 +46,6 @@ async function usageReport(): Promise<UsageReport> {
       }
     })),
     reserveForReview: cfg?.limits.reserve_for_review ?? 85,
-    apiKeySpendUsd: usage.apiSpendThisMonth(),
   }
 }
 

@@ -22,17 +22,11 @@ import { providers } from './agents/index.ts'
 import { defaultModel, modelOf } from './agents/model.ts'
 import { LimitError, type AgentRequest, type AgentResult } from './agents/types.ts'
 import { SPEC_SCHEMA, cleanPage, draftText, pageForBuild } from './spec.ts'
-import { host as defaultHost, type GitHost } from './github.ts'
+import { host } from './github.ts'
 import type {
   Approval, Decision, FactoryConfig, FileClass, Gate, MessageEffect, PipelineStep, ProviderName, Run, RunEvent, RunStage, SentPrompt, SpecDraftInfo, SpecFormat, SpecPage, Task, TaskChange,
   TaskDetail, TaskMessage, TaskSpec, TaskState, TouchItem, VerifyReport, VerifyResult,
 } from '../shared/types.ts'
-
-let gitHost: GitHost = defaultHost
-/** Tests swap in a host pointed at the fake GitHub. */
-export function setGitHost(h: GitHost) {
-  gitHost = h
-}
 
 // ---------------------------------------------------------------- rows
 
@@ -622,7 +616,7 @@ async function mergeNow(id: number, input: { force?: boolean }): Promise<Task> {
   const r = expect(id, ['ready_to_merge'])
   const repo = repos.byId(r.repo_id)
   if (r.pr_number && repo.github) {
-    await gitHost.mergePull(repo.github, r.pr_number)
+    await host.mergePull(repo.github, r.pr_number)
   } else if (!(await git.isAncestor(repo.path, r.branch!, r.base))) {
     // Local repo without a host: merge into base only when base is checked out and clean, like a human would.
     const current = (await git.git(repo.path, ['symbolic-ref', '--short', 'HEAD']).catch(() => '')).trim()
@@ -705,8 +699,8 @@ async function openPullRequest(id: number) {
       s ? `## Goal\n${s.goal}\n\n## Acceptance criteria\n${s.criteria.map((c) => `- [x] ${c}`).join('\n')}` : r.body,
       `\nOpened by Factory (task #${id}) after human review.`,
     ].join('\n')
-    const pr = (await gitHost.findOpenPull(repo.github, r.branch!)) ??
-      (await gitHost.createPull(repo.github, { title: r.title, body, head: r.branch!, base: r.base.replace(/^origin\//, '') }))
+    const pr = (await host.findOpenPull(repo.github, r.branch!)) ??
+      (await host.createPull(repo.github, { title: r.title, body, head: r.branch!, base: r.base.replace(/^origin\//, '') }))
     setState(id, 'ready_to_merge', { pr_number: pr.number, pr_url: pr.url })
     notify('Pull request ready', `#${id} ${r.title}: ${pr.url}`, id)
   } else {
@@ -721,7 +715,7 @@ export async function pollMerged() {
     const repo = repos.byId(r.repo_id)
     if (!repo.github) continue
     try {
-      const pr = await gitHost.getPull(repo.github, r.pr_number!)
+      const pr = await host.getPull(repo.github, r.pr_number!)
       if (pr.merged) {
         addApproval(r.id, 'merge', 'approved', 'merged on GitHub')
         await finish(r.id)
@@ -757,12 +751,11 @@ const needsNoAgent = (cfg: FactoryConfig, stage: RunStage) => !!stepOf(cfg, stag
  * Queue a stage run. `resume` continues an earlier session of the same agent (the agent keeps its memory
  * of the task); `note` tells it why it is resumed.
  */
-async function startRun(taskId: number, stage: RunStage, opts: { agent?: ProviderName; resume?: string; note?: Note } = {}) {
+async function startRun(taskId: number, stage: RunStage, opts: { resume?: string; note?: Note } = {}) {
   const { cfg } = await setupOf(taskId)
-  const preferred = providerFor(cfg, stage)
-  const agent = opts.agent ?? (await chooseAgent(cfg, preferred))
+  const agent = providerFor(cfg, stage)
   // A session only resumes on the agent that made it.
-  const resume = agent === preferred && opts.resume && lastAgentOf(opts.resume) === agent ? opts.resume : null
+  const resume = opts.resume && lastAgentOf(opts.resume) === agent ? opts.resume : null
   const runId = db.run('INSERT INTO runs (task_id, stage, agent, status, session_id, attempt, started_at, no_agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     taskId, stage, agent, 'queued', resume, 0, db.now(), needsNoAgent(cfg, stage) ? 1 : 0)
   if (resume && opts.note) resumeNotes.set(runId, opts.note)
@@ -778,30 +771,16 @@ function lastAgentOf(session: string): ProviderName | undefined {
 type Note = 'resume-limit' | 'resume-message' | 'resume-changes'
 const resumeNotes = new Map<number, Note>()
 
-/** While a provider is paused for its limit, on_limit: switch_agent sends new stages to the other one. */
-async function chooseAgent(cfg: FactoryConfig, preferred: ProviderName): Promise<ProviderName> {
-  if (cfg.limits.on_limit !== 'switch_agent' || !usage.pausedUntil(preferred)) return preferred
-  const other: ProviderName = preferred === 'claude' ? 'codex' : 'claude'
-  return !usage.pausedUntil(other) && (await providers[other].available()) ? other : preferred
-}
-
-/** While claude is paused, on_limit: api_key runs on the key (up to the monthly cap). */
-function useApiKey(cfg: FactoryConfig, agent: ProviderName): boolean {
-  return cfg.limits.on_limit === 'api_key' && agent === 'claude' && !!env.anthropicApiKey &&
-    !!usage.pausedUntil('claude') && usage.apiSpendThisMonth() < cfg.limits.api_key_monthly_cap
-}
-
 /** Queue a run (new, retried or resumed). Its session id, if any, is resumed. */
-function enqueue(runId: number, opts: { apiKey?: boolean } = {}) {
+function enqueue(runId: number) {
   const r = runRow(runId)
   const t = taskRow(r.task_id)
   void setupOf(t.id).then((setup) => {
     const { cfg } = setup
-    if (!r.no_agent && useApiKey(cfg, r.agent)) opts = { apiKey: true }
     return schedule({
       priority: 'background', provider: r.agent, maxParallel: cfg.limits.max_parallel_runs,
-      reserve: cfg.limits.reserve_for_review, onApiKey: opts.apiKey || !!r.no_agent,
-      start: () => execute(runId, setup, opts),
+      reserve: cfg.limits.reserve_for_review, noAgent: !!r.no_agent,
+      start: () => execute(runId, setup),
     })
   }).catch((e) => {
     // Could not even queue it (repo gone, config unreadable): fail visibly instead of staying queued forever.
@@ -813,7 +792,7 @@ function enqueue(runId: number, opts: { apiKey?: boolean } = {}) {
   })
 }
 
-async function execute(runId: number, setup: Setup, opts: { apiKey?: boolean }) {
+async function execute(runId: number, setup: Setup) {
   const { cfg } = setup
   let r = runRow(runId)
   if (r.status === 'cancelled') return
@@ -822,16 +801,16 @@ async function execute(runId: number, setup: Setup, opts: { apiKey?: boolean }) 
   const resuming = !!r.session_id
   patchRun(runId, { status: 'running', resume_at: null })
   patchTask(t.id, { limit_until: null })
-  log(runId, 'status', `${resuming ? 'Resuming' : 'Starting'} ${stepName(r.stage)}${r.no_agent ? '' : ` on ${r.agent}`}${opts.apiKey ? ' (API key)' : ''}`)
+  log(runId, 'status', `${resuming ? 'Resuming' : 'Starting'} ${stepName(r.stage)}${r.no_agent ? '' : ` on ${r.agent}`}`)
   const abort = new AbortController()
   aborts.set(runId, abort)
   try {
     if (r.stage === 'verify') return await executeVerify(runId, setup, abort.signal)
-    if (r.stage !== 'spec' && r.stage !== 'implement') return await executeStep(runId, setup, opts, abort.signal)
+    if (r.stage !== 'spec' && r.stage !== 'implement') return await executeStep(runId, setup, abort.signal)
     const req = await buildRequest(r, t, repo.path, setup)
     const note = resumeNotes.get(runId) ?? 'resume-limit'
     resumeNotes.delete(runId)
-    const result = await callAgent<any>(r, cfg, opts, abort.signal, {
+    const result = await callAgent<any>(r, cfg, abort.signal, {
       ...req, prompt: resuming ? `${prompts.text(setup.prompts, note)}\n\n${req.prompt}` : req.prompt,
     })
     if (steering.delete(runId)) {
@@ -856,7 +835,7 @@ async function execute(runId: number, setup: Setup, opts: { apiKey?: boolean }) 
       enqueue(runId)
       return
     }
-    if (e instanceof LimitError) return onLimit(runId, e, cfg, opts)
+    if (e instanceof LimitError) return onLimit(runId, e)
     await onError(runId, e as Error, cfg)
   } finally {
     aborts.delete(runId)
@@ -864,18 +843,16 @@ async function execute(runId: number, setup: Setup, opts: { apiKey?: boolean }) 
 }
 
 /** Send one request to the run's agent, and keep exactly what was sent. */
-async function callAgent<T>(r: RunRow, cfg: FactoryConfig, opts: { apiKey?: boolean }, signal: AbortSignal, req: AgentRequest): Promise<AgentResult<T>> {
+async function callAgent<T>(r: RunRow, cfg: FactoryConfig, signal: AbortSignal, req: AgentRequest): Promise<AgentResult<T>> {
   const modelName = modelFor(cfg, r.stage, r.agent)
   db.run('INSERT INTO run_prompts (run_id, at, agent, model, system, prompt, answer, resumed) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     r.id, db.now(), r.agent, modelOf(r.agent, { ...req, modelName }), req.system ?? '', req.prompt, JSON.stringify(req.schema, null, 2) ?? '', r.session_id ? 1 : 0)
   const result = await providers[r.agent].run<T>({
     ...req, modelName, signal, persist: true, resume: r.session_id ?? undefined,
-    apiKey: opts.apiKey ? env.anthropicApiKey : undefined,
     onSession: (id) => db.run('UPDATE runs SET session_id = ? WHERE id = ?', id, r.id),
     onLog: (kind, text) => log(r.id, kind, text),
   })
-  if (opts.apiKey) usage.addApiSpend(result.costUsd)
-  else usage.succeeded(r.agent)
+  usage.succeeded(r.agent)
   return result
 }
 
@@ -1052,7 +1029,7 @@ function verdict(d: any, who: string): Verdict {
 const issueText = (i: Verdict['issues'][number]) => `${i.file}${i.line ? `:${i.line}` : ''}: ${i.text}`
 
 /** One of the repo's own steps: its command, or an agent with its instructions. */
-async function executeStep(runId: number, { cfg, prompts: set }: Setup, opts: { apiKey?: boolean }, signal: AbortSignal) {
+async function executeStep(runId: number, { cfg, prompts: set }: Setup, signal: AbortSignal) {
   const r = runRow(runId)
   const t = taskRow(r.task_id)
   const wt = t.worktree!
@@ -1067,7 +1044,7 @@ async function executeStep(runId: number, { cfg, prompts: set }: Setup, opts: { 
     found = { pass: res.ok, summary: res.ok ? '' : `\`${step.command}\` failed (exit ${res.exitCode}).${res.output.trim() ? ` Output:\n${res.output.trim().slice(-3000)}` : ''}`, issues: [] }
   } else {
     const diff = await git.unifiedDiff(wt, t.base, 'HEAD')
-    const res = await callAgent(r, cfg, opts, signal, {
+    const res = await callAgent(r, cfg, signal, {
       cwd: wt, tools: step.tools, schema: REVIEW_SCHEMA,
       ...prompts.fill(set, 'step', {
         name: step.name, instructions: set.steps[step.name] ?? '', spec: specText(t.id) ?? taskText(t), diff: diff.slice(0, 120_000),
@@ -1152,8 +1129,7 @@ async function executeVerify(runId: number, { cfg, prompts: set }: Setup, signal
   const skipAi = cfg.skip.includes('ai_review')
   if (!skipAi && commands.every((c) => c.ok)) {
     const diff = await git.unifiedDiff(wt, t.base, 'HEAD')
-    // Never on the API key: this call always runs on the plan.
-    const res = await callAgent(r, cfg, {}, signal, {
+    const res = await callAgent(r, cfg, signal, {
       cwd: wt, tools: 'read', schema: REVIEW_SCHEMA,
       ...prompts.fill(set, 'ai-review', { spec: specText(t.id) ?? taskText(t), diff: diff.slice(0, 120_000) }),
     })
@@ -1199,34 +1175,12 @@ async function toReview(id: number, cfg: FactoryConfig) {
 
 // ---------------------------------------------------------------- limits and errors
 
-async function onLimit(runId: number, e: LimitError, cfg: FactoryConfig, opts: { apiKey?: boolean }) {
+async function onLimit(runId: number, e: LimitError) {
   const r = runRow(runId)
   const t = taskRow(r.task_id)
   if (e.sessionId) db.run('UPDATE runs SET session_id = ? WHERE id = ?', e.sessionId, runId)
-  if (opts.apiKey) {
-    // The API key's own limit: no more fallbacks, wait for the plan.
-    log(runId, 'error', `API key run stopped: ${e.message}`)
-  }
   const until = usage.pause(r.agent, e.resetAt)
   log(runId, 'status', `${e.message}. Paused until ${new Date(until).toISOString()}.`)
-
-  if (!opts.apiKey && cfg.limits.on_limit === 'switch_agent') {
-    const other: ProviderName = r.agent === 'claude' ? 'codex' : 'claude'
-    if (!usage.pausedUntil(other) && (await providers[other].available())) {
-      patchRun(runId, { status: 'cancelled', finished_at: db.now(), error: `switched to ${other} at the plan limit` })
-      if (r.stage === 'spec' || r.stage === 'implement') addFeedback(t.id, `Another agent started this stage and stopped at a usage limit. Check the worktree (git status, git diff) and continue from there.`)
-      log(runId, 'status', `Switching to ${other}`)
-      await startRun(t.id, r.stage, { agent: other })
-      return
-    }
-  }
-  if (!opts.apiKey && cfg.limits.on_limit === 'api_key' && r.agent === 'claude' && env.anthropicApiKey &&
-      usage.apiSpendThisMonth() < cfg.limits.api_key_monthly_cap) {
-    log(runId, 'status', 'Continuing on the API key')
-    patchRun(runId, { status: 'queued' })
-    enqueue(runId, { apiKey: true })
-    return
-  }
   patchRun(runId, { status: 'waiting_limit', resume_at: until })
   patchTask(t.id, { limit_until: until })
   notify('Paused for plan limit', `#${t.id} ${t.title}: ${stepName(r.stage)} paused until ${new Date(until).toLocaleString()}`, t.id)

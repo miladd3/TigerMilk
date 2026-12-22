@@ -1,7 +1,6 @@
 node_modules
 data
 web/dist
-prototype
 deck
 test-results
 playwright-report

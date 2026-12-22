@@ -1,6 +1,6 @@
 End-to-end coverage that is missing today, to add next for faster and safer changes.
 
-What exists: unit tests (config, limits, code intel, change blocks, session logs), API tests against a real server process with fake CLIs and fake GitHub (review, pipeline, limits, on_limit modes, reserve, restart recovery, config editor, state rules), Playwright at 1366×860 and 390×844 touch (review flow, board to merged PR, limit pause, agent question, config editor, no sideways scroll, tap targets on one page), and one opt-in real-claude smoke test.
+What exists: unit tests (config, limits, code intel, change blocks, session logs), API tests against a real server process with fake CLIs and fake GitHub (review, pipeline, limits, reserve, restart recovery, config editor, state rules), Playwright at 1366×860 and 390×844 touch (review flow, prompt to merged PR, limit pause, agent question, config editor, no sideways scroll, tap targets on one page), and one opt-in real-claude smoke test.
 
 Missing:
 - Real codex: the codex adapter is only tested against the fake app-server. The real usage-limit error shape (usageLimitExceeded vs rateLimitExceeded, resetsAt units) is unconfirmed. Needs a logged-in codex and a scripted run.

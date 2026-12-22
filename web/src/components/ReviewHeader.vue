@@ -50,7 +50,7 @@ function sendChanges() {
 
 <template>
   <header class="review-header">
-    <RouterLink to="/" class="review-header-home" aria-label="Factory board">F</RouterLink>
+    <RouterLink to="/" class="review-header-home" aria-label="Factory home">F</RouterLink>
 
     <div class="review-header-titles">
       <h1 class="review-header-title">{{ title }}</h1>

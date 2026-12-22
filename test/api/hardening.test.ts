@@ -148,7 +148,7 @@ test('a PR closed on GitHub without merging fails the task visibly', async () =>
   git(repo, 'push', '-q', 'origin', 'main')
   const gh = await startFakeGitHub({ repos: { 'me/r': bare }, token: 't' })
   after(() => gh.close())
-  const s = await server({ FACTORY_GITHUB_API: gh.url, GITHUB_TOKEN: 't', FACTORY_PR_POLL_MS: '300' })
+  const s = await server({ FACTORY_GITHUB_API: gh.url, GITHUB_TOKEN: 't', FACTORY_PR_POLL_MS: '2000' })
   const { id: repoId } = await s.api('POST', '/api/repos', { path: repo })
   await s.api('PATCH', `/api/repos/${repoId}`, { github: 'me/r' })
   const t = await s.api<Task>('POST', '/api/tasks', { repoId, title: 'Closed', start: true })
