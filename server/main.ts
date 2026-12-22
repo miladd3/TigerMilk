@@ -1,10 +1,10 @@
 // Entry point: load code intel, recover runs from before a restart, serve.
 import { createApp } from './app.ts'
-import * as auth from './auth.ts'
-import { env } from './env.ts'
-import { initCodeIntel } from './codeintel.ts'
-import * as discussions from './discussions.ts'
-import * as pipeline from './pipeline.ts'
+import * as auth from './setup/auth.ts'
+import { env } from './shared/env.ts'
+import { initCodeIntel } from './review/codeintel.ts'
+import * as discussions from './discussions/discussions.ts'
+import * as pipeline from './tasks/pipeline.ts'
 
 auth.prepare()
 await initCodeIntel()

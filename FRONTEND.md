@@ -44,19 +44,23 @@ TypeScript is the one syntax-wide tool we keep, because the server is TypeScript
 ## 3. Follow the official conventions
 
 - **[Vue Style Guide](https://vuejs.org/style-guide/)**: follow the Essential and Strongly Recommended rules. Examples: multi-word component names, PascalCase `.vue` files, detailed prop definitions, `v-for` always with `:key`, no `v-if` together with `v-for`.
-- **Folder layout**: what `npm create vue@latest` creates, no extra layers.
+- **Folder layout**: one folder per feature, with the same names as in `server/`. A feature's pages (`…View.vue`), components, composables (`use….ts`) and helpers sit together. This is our one step away from what `npm create vue@latest` creates.
 
   ```
   web/src/
-    assets/       global CSS (tokens.css, base.css), fonts, icons
-    components/   reusable components
-    views/        one component per route
+    tasks/        home, task page, spec, preview
+    review/       the review page: diff, notes, Ask, fixes
+    discussions/  chat, hand-off to a pull request or a task
+    repos/        picking a repo, factory.yaml settings
+    setup/        login, connecting GitHub and Claude
+    shared/       used by more than one feature, and wrappers around dependencies (§4)
     router/
-    stores/       only if needed (composables first)
-    lib/          wrappers around dependencies (§4)
+    assets/       global CSS (tokens.css, base.css)
     App.vue
     main.ts
   ```
+
+  Something moves to `shared/` when a second feature needs it, not before.
 
 - When unsure, do what the Vue docs do. Don't invent a new convention; if one is truly needed, add it to this file.
 
@@ -64,10 +68,10 @@ TypeScript is the one syntax-wide tool we keep, because the server is TypeScript
 
 ## 4. Wrap dependencies
 
-No component imports a third-party library directly. Each one lives behind our own small module in `src/lib/`, with an API shaped for **our** needs.
+No component imports a third-party library directly. Each one lives behind our own small module, with an API shaped for **our** needs.
 
 ```ts
-// src/lib/http.ts — the only place that knows how requests are made
+// src/shared/http.ts — the only place that knows how requests are made
 export async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(`/api${path}`, { credentials: 'same-origin' })
   if (!res.ok) throw new HttpError(res.status, await res.text())
@@ -77,11 +81,11 @@ export async function getJson<T>(path: string): Promise<T> {
 
 ```ts
 // components use our API, not fetch/axios
-import { getJson } from '@/lib/http'
+import { getJson } from '@/shared/http'
 const task = await getJson<Task>(`/tasks/${id}`)
 ```
 
-The editor follows the same rule: `src/lib/editor.ts` creates and configures Monaco/CodeMirror, and `components/CodeView.vue` is the only component that mounts it. Keep the editor instance out of Vue reactivity (`shallowRef` or a plain variable).
+The editor follows the same rule: `src/review/editor.ts` creates and configures CodeMirror, and `src/review/CodeView.vue` is the only component that mounts it. Keep the editor instance out of Vue reactivity (`shallowRef` or a plain variable).
 
 ---
 
@@ -224,7 +228,7 @@ Colors, spacing, radii and fonts live in `src/assets/tokens.css` as variables on
 - **One job per component.** If you describe it with "and", split it.
 - **Open for extension, closed for modification:** extend with slots, a parent class or a variant, not with a new `if` inside the component for one caller.
 - **Slots over configuration props** for content (`<template #actions>` instead of `actionsLabel`, `actionsIcon`, …).
-- **Logic in composables** (`useTask`, `useExplain`) and wrappers in `lib/`; components stay mostly template and wiring.
+- **Logic in composables** (`useTask`, `useExplain`) and wrappers in modules of their own; components stay mostly template and wiring.
 - **Depend on our interfaces**, not libraries (§4).
 
 ---
@@ -242,7 +246,7 @@ Every view must work on a phone (360px wide and up), not just shrink.
 ## 8. Review checklist
 
 - [ ] No new dependency, or a written reason for it
-- [ ] No direct import of a third-party library outside `src/lib/`
+- [ ] No direct import of a third-party library in a component
 - [ ] Follows the Vue Style Guide (names, props, keys)
 - [ ] Root has a kebab-case class matching the component name, and important parts are named
 - [ ] No margin on the component root

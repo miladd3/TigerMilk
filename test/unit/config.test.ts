@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseDocument } from 'yaml'
-import { DEFAULT_YAML, classify, parseConfig } from '../../server/config.ts'
+import { DEFAULT_YAML, classify, parseConfig } from '../../server/repos/config.ts'
 
 test('default YAML parses with no problems', () => {
   const { config, problems } = parseConfig(DEFAULT_YAML)

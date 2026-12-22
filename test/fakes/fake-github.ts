@@ -1,4 +1,4 @@
-// Fake GitHub REST API for tests: the endpoints server/github.ts uses, backed by local bare repos.
+// Fake GitHub REST API for tests: the endpoints server/shared/github.ts uses, backed by local bare repos.
 // PRs get real refs/pull/N/head refs and merges are real git merges in the bare repo.
 // Run standalone for Playwright: node test/fakes/fake-github.ts <port> <token> owner/name=/path/to/bare.git …
 import { createServer, type Server } from 'node:http'

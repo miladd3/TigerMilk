@@ -1,8 +1,8 @@
 // Provider registry and the helper for interactive calls (Ask, explanations).
 import { createClaude } from './claude.ts'
 import { createCodex } from './codex.ts'
-import * as usage from '../usage.ts'
-import { schedule } from '../queue.ts'
+import * as usage from './usage.ts'
+import { schedule } from './queue.ts'
 import type { AgentRequest, AgentResult, Provider } from './types.ts'
 import type { ProviderName } from '../../shared/types.ts'
 

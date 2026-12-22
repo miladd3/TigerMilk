@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DEFAULTS, PROMPTS, check, fill, read, render, type PromptId } from '../../server/prompts.ts'
+import { DEFAULTS, PROMPTS, check, fill, read, render, type PromptId } from '../../server/shared/prompts.ts'
 import { ROOT, writeFiles } from '../helpers.ts'
 
 const ids = Object.keys(PROMPTS) as PromptId[]

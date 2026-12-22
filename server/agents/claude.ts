@@ -1,9 +1,9 @@
 // The official `claude` CLI in print mode with stream-json output (SPEC §8.1).
 // No tokens are read or stored here: the CLI uses its own login, or an API key passed through env.
 import { spawn } from 'node:child_process'
-import { env } from '../env.ts'
-import { safeEnv } from '../childenv.ts'
-import { killGroup, track } from '../procs.ts'
+import { env } from '../shared/env.ts'
+import { safeEnv } from '../shared/childenv.ts'
+import { killGroup, track } from './procs.ts'
 import { modelOf } from './model.ts'
 import { strictSchema } from './schema.ts'
 import { isLimitMessage, parseResetTime } from './limits.ts'
