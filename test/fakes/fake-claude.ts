@@ -6,7 +6,7 @@ import { dirname, join, matchesGlob } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 
-export type Kind = 'spec' | 'implement' | 'review' | 'step' | 'overview' | 'notes' | 'scope' | 'why' | 'flow' | 'ask' | 'discuss' | 'draft'
+export type Kind = 'spec' | 'implement' | 'review' | 'step' | 'overview' | 'notes' | 'scope' | 'why' | 'ask' | 'discuss' | 'draft'
 export interface Step {
   kind: Kind
   /** Apply only to the nth call of this kind (1-based). Omit for every call. */
@@ -60,7 +60,6 @@ const kind: Kind = schemaText.includes('touchMap') ? 'spec'
   : prompt.startsWith('Your step is') ? 'step'
   : schemaText.includes('"pass"') ? 'review'
   : schemaText.includes('overall') ? 'overview'
-  : schemaText.includes('"steps"') ? 'flow'
   : schemaText.includes('"notes"') ? 'notes'
   : schemaText.includes('"asked"') ? 'scope'
   : schemaText.includes('"body"') ? 'draft'
@@ -227,14 +226,6 @@ switch (kind) {
     break
   case 'why':
     text = 'This file holds the wait between two tries. Without it, a charge would be tried again at once.'
-    break
-  case 'flow':
-    data = { steps: [
-      { text: 'Checkout totals the cart and charges', file: 'src/checkout/checkout.ts', symbol: 'submitCheckout' },
-      { text: 'Charge retries on gateway errors', file: 'src/billing/charge.ts', symbol: 'chargeCard' },
-      { text: 'Stripe is called with an idempotency key', file: 'src/billing/stripe.ts', symbol: 'createStripeCharge' },
-      { text: 'A refund is issued on failure', file: 'src/billing/stripe.ts', symbol: 'refundCharge' },
-    ] }
     break
   // Asked to fix something it changes a file, asked for a page it draws one, otherwise it just talks.
   case 'discuss': {

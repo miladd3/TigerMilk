@@ -67,9 +67,6 @@ db.exec(`
     id INTEGER PRIMARY KEY, review_key TEXT NOT NULL, file TEXT NOT NULL, symbol TEXT NOT NULL,
     session_id TEXT, messages TEXT NOT NULL, updated_at TEXT NOT NULL);
 
-  CREATE TABLE IF NOT EXISTS flows (
-    id INTEGER PRIMARY KEY, review_key TEXT NOT NULL, question TEXT NOT NULL, steps TEXT NOT NULL, at TEXT NOT NULL);
-
   CREATE TABLE IF NOT EXISTS usage (
     provider TEXT PRIMARY KEY, utilization REAL, resets_at INTEGER, paused_until INTEGER,
     backoff_step INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);

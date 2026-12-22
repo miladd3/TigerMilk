@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { addOrigin, git, makeRepo, makeShop, startServer, waitFor, writeFiles, writeSession, type TestServer } from '../helpers.ts'
 import { startFakeGitHub } from '../fakes/fake-github.ts'
-import type { Review, FileView, FileNotes, AskThread, Flow } from '../../shared/types.ts'
+import type { Review, FileView, FileNotes, AskThread } from '../../shared/types.ts'
 
 const servers: TestServer[] = []
 after(() => Promise.all(servers.map((s) => s.stop())))
@@ -16,7 +16,7 @@ async function server(env: Record<string, string> = {}) {
   return s
 }
 
-test('branch review: classes, AI flag, file view, notes, ask, flow, approve gate', async () => {
+test('branch review: classes, AI flag, file view, notes, ask, approve gate', async () => {
   const s = await server()
   const repo = makeShop()
   let r = await s.api<Review>('POST', '/api/reviews', { repo, base: 'main', head: 'factory/retry-charges' })
@@ -77,11 +77,6 @@ test('branch review: classes, AI flag, file view, notes, ask, flow, approve gate
   assert.match(s.calls().filter((c) => c.kind === 'ask')[2].prompt, /What the reviewer was told about it: A 502 used to/)
   assert.equal((await s.raw('POST', `/api/reviews/${r.key}/ask`, { file: 'src/billing/charge.ts', symbol: '', blocks: ['B99'], question: 'Why?' })).status, 400)
   assert.equal((await s.api<AskThread[]>('GET', `/api/reviews/${r.key}/threads`)).length, 2)
-
-  // Flow: three real steps verified, the made-up refund step flagged.
-  const f = await s.api<Flow>('POST', `/api/reviews/${r.key}/flows`, { question: 'What runs on checkout submit?' })
-  assert.deepEqual(f.steps.map((x) => x.verified), [true, true, true, false])
-  assert.match(f.steps[3].note!, /refundCharge/)
 
   // Approve needs every important file reviewed.
   const blocked = await s.raw('POST', `/api/reviews/${r.key}/decision`, { decision: 'approved' })

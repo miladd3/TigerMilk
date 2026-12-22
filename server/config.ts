@@ -18,7 +18,7 @@ spec:
 
 limits:
   max_parallel_runs: 2
-  reserve_for_review: 85%  # background runs stop here; the rest is for ask/flow
+  reserve_for_review: 85%  # background runs stop here; the rest is for questions
   on_limit: wait           # wait | switch_agent | api_key
   api_key_monthly_cap: 20  # USD, only used when on_limit: api_key
   max_retries: 3           # for real errors; limit pauses don't count

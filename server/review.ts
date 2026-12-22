@@ -1,4 +1,4 @@
-// M1 review (SPEC §6): diff → classify → what was asked → AI overview, notes and scope check → Ask / flow → approve.
+// M1 review (SPEC §6): diff → classify → what was asked → AI overview, notes and scope check → Ask → approve.
 import { existsSync, mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import * as git from './git.ts'
@@ -21,7 +21,7 @@ import { schedule } from './queue.ts'
 import type { AgentRequest } from './agents/types.ts'
 import type { GitHost } from './github.ts'
 import type {
-  AskTarget, AskThread, ChangedFile, Decision, FactoryConfig, FileNotes, FileView, Flow, FlowStep, Review, ReviewComment, ReviewRef,
+  AskTarget, AskThread, ChangedFile, Decision, FactoryConfig, FileNotes, FileView, Review, ReviewComment, ReviewRef,
 } from '../shared/types.ts'
 
 interface State extends Explained {
@@ -480,7 +480,7 @@ export async function explain(key: string, path: string): Promise<{ notes: FileN
   })
 }
 
-// ---------------------------------------------------------------- Ask and flow
+// ---------------------------------------------------------------- Ask
 
 /** Detached checkout of the head commit so agents with read tools see the right code. */
 function readWorktree(st: State): Promise<string> {
@@ -583,55 +583,6 @@ async function askInThread(st: State, key: string, id: number, question: string)
     save()
   }
   return toThread(db.get<ThreadRow>('SELECT * FROM ask_threads WHERE id = ?', id)!)
-}
-
-export async function listFlows(key: string): Promise<Flow[]> {
-  await state(key)
-  return db.all<{ id: number; question: string; steps: string; at: string }>('SELECT * FROM flows WHERE review_key = ? ORDER BY id DESC', key)
-    .map((r) => ({ id: r.id, question: r.question, steps: JSON.parse(r.steps) as FlowStep[], at: r.at }))
-}
-
-/** Check each cited step against code intel (SPEC §6.4). */
-export function verifySteps(index: SymbolIndex, raw: { text: string; file: string; symbol: string }[]): FlowStep[] {
-  const steps: FlowStep[] = []
-  const path: Def[] = [] // verified symbols so far: the call stack we can return to
-  const files: string[] = [] // files of earlier steps: their top-level code can call later steps
-  for (const [i, s] of raw.entries()) {
-    const name = s.symbol.replace(/\(.*$/, '').split(/\.|::/).pop()!.trim()
-    const file = s.file.replace(/^\.?\//, '').replace(/:\d+$/, '')
-    const here = index.byName.get(name)?.find((d) => d.file === file)
-    const elsewhere = here ? undefined : index.find(name)
-    const exists = !!here
-    // Reachable: first step, a return to an earlier step, or called by an earlier step.
-    const reachable = i === 0 || (!!here && (path.some((d) => d === here || index.calls(d, name)) || files.some((f) => index.fileCalls(f, name))))
-    let note: string | undefined
-    if (!exists) note = elsewhere ? `\`${name}\` is defined in ${elsewhere.file}, not ${file}` : `\`${name}\` not found in ${file}`
-    else if (!reachable) note = `no earlier step calls \`${name}\``
-    steps.push({ n: i + 1, text: s.text, file, symbol: name, exists, reachable, verified: exists && reachable, line: here?.startLine, note })
-    if (here && reachable) path.push(here)
-    // An entry step (the first) or a verified step's file can call later steps from its top level.
-    if (index.files.has(file) && (i === 0 || (exists && reachable))) files.push(file)
-  }
-  return steps
-}
-
-export async function flow(key: string, question: string): Promise<Flow> {
-  if (typeof question !== 'string' || !question.trim()) throw new HttpError(400, 'question is required')
-  const st = await state(key)
-  const { data } = await interactive<{ steps: { text: string; file: string; symbol: string }[] }>(st.cfg.agents.default, {
-    tools: 'read', cwd: await readWorktree(st),
-    ...prompts.fill(ownPrompts(st), 'flow', { question, intent: intent(st), files: st.files.map((f) => f.path).join(', ') }),
-    modelName: defaultModel(st.cfg, st.cfg.agents.default),
-    schema: {
-      type: 'object', required: ['steps'],
-      properties: { steps: { type: 'array', items: { type: 'object', required: ['text', 'file', 'symbol'],
-        properties: { text: { type: 'string' }, file: { type: 'string' }, symbol: { type: 'string' } } } } },
-    },
-  })
-  const steps = verifySteps(st.index, data.steps ?? [])
-  const at = db.now()
-  const id = db.run('INSERT INTO flows (review_key, question, steps, at) VALUES (?, ?, ?, ?)', key, question, JSON.stringify(steps), at)
-  return { id, question, steps, at }
 }
 
 // ---------------------------------------------------------------- decisions

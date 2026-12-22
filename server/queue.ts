@@ -1,4 +1,4 @@
-// The run queue (SPEC §8.2). Interactive work (Ask, flow, explanations) has its own slots and never waits
+// The run queue (SPEC §8.2). Interactive work (Ask, explanations) has its own slots and never waits
 // behind background runs. Background runs wait for a free slot (max_parallel_runs), for the provider
 // to come out of a limit pause, and stop starting once usage reaches reserve_for_review.
 // Discussions (SPEC §6.5) have slots of their own: the human waits for them, but they can take minutes.

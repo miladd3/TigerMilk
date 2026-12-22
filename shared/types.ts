@@ -267,25 +267,6 @@ export interface AskThread extends AskTarget {
   updatedAt: string
 }
 
-export interface FlowStep {
-  n: number
-  text: string
-  file: string
-  symbol: string
-  exists: boolean
-  reachable: boolean
-  verified: boolean
-  line?: number
-  note?: string
-}
-
-export interface Flow {
-  id: number
-  question: string
-  steps: FlowStep[]
-  at: string
-}
-
 // ---------------------------------------------------------------- pipeline (M3, SPEC §5)
 
 export type TaskState =

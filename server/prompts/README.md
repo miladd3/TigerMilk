@@ -42,7 +42,6 @@ Rules:
 | [`why.md`](why.md) | Why a file changed, when you ask | **diff**, file, verb, intent, files |
 | [`scope.md`](scope.md) | The check of each file against what you asked for | **asked**, **files**, spec |
 | [`ask.md`](ask.md) | The first question about a change or a file | **question**, subject, about, intent, diff, file, symbol, where, code, callers, callees |
-| [`flow.md`](flow.md) | The runtime flow | **question**, intent, files |
 
 ## Discussions
 

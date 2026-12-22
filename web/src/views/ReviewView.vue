@@ -4,19 +4,16 @@ import { useRoute, useRouter } from 'vue-router'
 import { useReview, useFileView } from '@/composables/useReview'
 import { useAsk } from '@/composables/useAsk'
 import { useExplain, type ExplainKind } from '@/composables/useExplain'
-import { useFlows } from '@/composables/useFlows'
 import { useComments, type FixTarget } from '@/composables/useComments'
 import { getJson } from '@/lib/http'
 import ReviewHeader from '@/components/ReviewHeader.vue'
 import FileList from '@/components/FileList.vue'
 import FileHeader from '@/components/FileHeader.vue'
-import FlowPanel from '@/components/FlowPanel.vue'
 import AskPanel from '@/components/AskPanel.vue'
 import CodeView from '@/components/CodeView.vue'
 import AgentPrompts from '@/components/AgentPrompts.vue'
 import FileWhy from '@/components/FileWhy.vue'
-import TabBar from '@/components/TabBar.vue'
-import type { AskTarget, Decision, FlowStep, ReviewComment, TaskDetail } from '@shared/types'
+import type { AskTarget, Decision, ReviewComment, TaskDetail } from '@shared/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -25,7 +22,6 @@ const key = () => review.value?.key
 const fileView = useFileView(key)
 const ask = useAsk(key)
 const explain = useExplain(key, learn)
-const flows = useFlows(key)
 const fixes = useComments(key)
 /** Asking for a fix: where it points (a line, a change, or what an Ask thread is about). */
 const fix = ref<FixTarget | null>(null)
@@ -93,15 +89,6 @@ function gotoFix(c: ReviewComment) {
 }
 const currentLineNotes = computed(() => fixes.lineNotes(fileView.view.value?.path))
 
-const tab = computed({
-  get: () => (route.query.tab === 'flow' ? 'flow' : 'files'),
-  set: (t: string) => router.replace({ query: { ...route.query, tab: t === 'files' ? undefined : t } }),
-})
-const tabs = computed(() => [
-  { id: 'files', label: 'Files', count: review.value?.files.length },
-  { id: 'flow', label: 'Flow', count: flows.flows.value.length },
-])
-
 function select(path: string, line?: number) {
   drawerOpen.value = false
   pendingLine = line ?? null
@@ -123,7 +110,6 @@ onMounted(async () => {
   if (review.value) {
     if (selectedPath.value) fileView.load(selectedPath.value)
     ask.load()
-    flows.load()
     fixes.load()
     if (review.value.taskId) {
       getJson<TaskDetail>(`/tasks/${review.value.taskId}`).then((t) => (previewable.value = t.previewable)).catch(() => {})
@@ -143,10 +129,6 @@ async function onDecide(decision: Decision, comment?: string) {
   } catch (e) {
     decideError.value = (e as Error).message
   }
-}
-
-function gotoStep(s: FlowStep) {
-  if (s.exists) select(s.file, s.line)
 }
 
 function toggleClass() {
@@ -202,23 +184,13 @@ function toggleClass() {
           @click="drawerOpen ? (drawerOpen = false) : dismissSheet()"
         />
         <aside class="review-view-sidebar">
-          <TabBar v-model="tab" class="review-view-tabs" :tabs="tabs" />
           <FileList
-            v-if="tab === 'files'"
             :important="important"
             :boring="boring"
             :boring-summary="review.overview?.boringSummary"
             :checking="checking"
             :active-path="selectedPath"
             @select="select"
-          />
-          <FlowPanel
-            v-else
-            :flows="flows.flows.value"
-            :tracing="flows.tracing.value"
-            :error="flows.error.value"
-            @trace="flows.trace"
-            @goto="gotoStep"
           />
         </aside>
 
@@ -313,7 +285,6 @@ function toggleClass() {
   border-right: 1px solid var(--color-border);
   overflow-y: auto;
 }
-.review-view-tabs { margin: 0 var(--space-1); }
 .review-view-main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .review-view-code { flex: 1; }
 .review-view-unchanged {

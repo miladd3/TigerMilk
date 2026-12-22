@@ -14,7 +14,7 @@ async function selectFile(page: Page, path: string, mobile: boolean) {
   await expect(page.locator('.file-header-path')).toHaveText(path)
 }
 
-test('review a branch: important/boring, prompts, change cards, fixes, Ask, flow, approve', async ({ page }, info) => {
+test('review a branch: important/boring, prompts, change cards, fixes, Ask, approve', async ({ page }, info) => {
   const fx = fixture(info)
   const mobile = isMobile(info)
   await page.goto(`/review?repo=${encodeURIComponent(fx.shop)}&base=main&head=factory/retry-charges&file=src/billing/charge.ts`)
@@ -81,22 +81,6 @@ test('review a branch: important/boring, prompts, change cards, fixes, Ask, flow
   if (mobile) await page.getByRole('button', { name: 'Notes 1' }).tap()
   await expect(ask.getByText('Why only 502, 503 and 504?')).toBeInViewport()
   if (mobile) await ask.getByRole('button', { name: 'Close notes' }).tap()
-
-  // Flow lives behind a switch inside the sidebar.
-  await openFiles(page, mobile)
-  await page.getByRole('tab', { name: /Flow/ }).click()
-  await page.getByLabel('Question about how the code runs').fill('What runs when checkout is submitted?')
-  await page.getByRole('button', { name: 'Trace' }).click()
-  const steps = page.locator('.flow-panel-step')
-  await expect(steps).toHaveCount(4)
-  await expect(page.locator('.flow-panel-meta')).toHaveText('3 of 4 steps checked against the code')
-  await expect(steps.nth(3)).toHaveClass(/flow-panel-step--bad/)
-  await steps.nth(1).getByRole('button').click()
-  await expect(page.locator('.file-header-path')).toHaveText('src/billing/charge.ts')
-  // Choosing a step jumps to the code (and closes the drawer on a phone).
-  await openFiles(page, mobile)
-  await page.getByRole('tab', { name: /Files/ }).click()
-  if (mobile) await page.locator('.review-view-scrim').click({ position: { x: 380, y: 400 } })
 
   // The notes are for important files; a boring one is explained when asked for. A new file has its key behaviors.
   await selectFile(page, 'src/billing/__tests__/charge.test.ts', mobile)

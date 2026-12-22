@@ -1,11 +1,11 @@
 // Opt-in smoke test with the REAL claude CLI (spends a little of your plan; uses haiku unless
 // FACTORY_MODEL_SMART is set). Runs one small task end to end on a throwaway repo in /tmp:
-// spec → approve → implement in a worktree → verify (node --test) → review (notes, Ask, flow) → local merge.
+// spec → approve → implement in a worktree → verify (node --test) → review (notes, Ask) → local merge.
 // Usage: node scripts/smoke-real-claude.ts
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { git, makeRepo, startServer, waitFor } from '../test/helpers.ts'
-import type { Flow, FileNotes, Review, TaskDetail } from '../shared/types.ts'
+import type { FileNotes, Review, TaskDetail } from '../shared/types.ts'
 
 const repo = makeRepo({
   'factory.yaml': `version: 1
@@ -67,8 +67,6 @@ try {
   step(`why src/math.js changed: ${e.notes.notes.map((n) => `${n.title}${n.likely ? ' (likely)' : ''}`).join('; ')}`)
   const a = await s.api('POST', `/api/reviews/${r.key}/ask`, { file: 'src/math.js', symbol: 'subtract', question: 'What happens with strings?' })
   step(`ask: ${a.messages[1].text.slice(0, 200).replace(/\n/g, ' ')}`)
-  const f = await s.api<Flow>('POST', `/api/reviews/${r.key}/flows`, { question: 'What runs when the test file runs?' })
-  step(`flow: ${f.steps.map((x) => `${x.symbol}${x.verified ? ' ✓' : ' ⚠'}`).join(' → ')}`)
 
   for (const file of r.files.filter((x) => x.class === 'important')) await s.api('PATCH', `/api/reviews/${r.key}/files`, { path: file.path, reviewed: true })
   await s.api('POST', `/api/reviews/${r.key}/decision`, { decision: 'approved' })

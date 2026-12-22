@@ -27,11 +27,11 @@ export const env = {
   models: {
     /** Labels, overview: cheap and fast. */
     fast: process.env.FACTORY_MODEL_FAST ?? 'haiku',
-    /** Ask, flow, spec, implement, review. */
+    /** Ask, spec, implement, review. */
     smart: process.env.FACTORY_MODEL_SMART ?? 'sonnet',
     codex: process.env.FACTORY_MODEL_CODEX || undefined,
   },
-  /** Interactive (ask/flow/explain) calls that may run at once, on top of background runs. */
+  /** Interactive (ask/explain) calls that may run at once, on top of background runs. */
   maxInteractive: Number(process.env.FACTORY_MAX_INTERACTIVE ?? 3),
   /** Discussions that may answer at once; they have their own slots, so a long answer never blocks Ask. */
   maxDiscussions: Number(process.env.FACTORY_MAX_DISCUSSIONS ?? 2),
