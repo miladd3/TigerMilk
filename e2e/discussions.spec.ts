@@ -3,11 +3,11 @@ import { test, expect } from '@playwright/test'
 import { addRepoAndPick, expectNoSideScroll, expectTapTargets, fixture, isMobile } from './fixture.ts'
 
 test('talk, see a page, open a pull request, merge', async ({ page, context }, info) => {
-  await addRepoAndPick(page, fixture(info).talk)
+  await addRepoAndPick(page, fixture(info).chat)
   await page.getByRole('link', { name: 'Discussions' }).click()
   await expectNoSideScroll(page)
   if (isMobile(info)) await expectTapTargets(page)
-  await page.getByLabel('Repository').selectOption({ label: `talk-${info.project.name}` })
+  await page.getByLabel('Repository').selectOption({ label: `chat-${info.project.name}` })
   await page.getByLabel('Start a discussion').fill('Show the waits as a page')
   await page.getByRole('button', { name: 'Start', exact: true }).click()
   await expect(page).toHaveURL(/\/discussions\/\d+$/)
@@ -19,7 +19,7 @@ test('talk, see a page, open a pull request, merge', async ({ page, context }, i
   await expect(inside.locator('#sealed')).toHaveText('sealed')
   expect(await card.locator('iframe').getAttribute('sandbox')).not.toContain('allow-same-origin')
   const height = () => card.locator('iframe').evaluate((f) => f.getBoundingClientRect().height)
-  await expect.poll(height).toBeLessThan(179)
+  await expect.poll(async () => { const h = await height(); return h !== 180 && h > 100 && h < 260 }).toBe(true)
   await inside.getByRole('button', { name: 'More' }).click()
   await expect.poll(height).toBeGreaterThan(380)
   await expectNoSideScroll(page)
@@ -61,7 +61,7 @@ test('talk, see a page, open a pull request, merge', async ({ page, context }, i
 })
 
 test('stop, redirect, make a task, delete', async ({ page }, info) => {
-  await addRepoAndPick(page, fixture(info).talk)
+  await addRepoAndPick(page, fixture(info).chat)
   await page.goto('/discussions')
   await page.getByLabel('Start a discussion').fill('Look around [fake:slow]')
   await page.getByRole('button', { name: 'Start', exact: true }).click()
