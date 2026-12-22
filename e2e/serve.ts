@@ -48,6 +48,13 @@ for (const project of ['desktop', 'mobile']) {
   git(chat, 'push', '-q', 'origin', 'main')
   fixture[project] = { shop, pipe, slug: `me/pipe-${project}`, talk: { pipe: talk, slug: `me/talk-${project}` }, chat: { pipe: chat, slug: `me/chat-${project}` } }
 }
+// Factory's own repository, with one version newer than the one that runs here.
+const own = makeRepo({ 'install.sh': 'echo hi\n' }, join(dataDir, 'own'))
+const version = git(own, 'rev-parse', 'HEAD')
+git(own, 'commit', '-q', '--allow-empty', '-m', 'Review: say why each change was made')
+repos['miladd3/factory'] = addOrigin(own)
+// Stands in for systemd: the update "fails" after a moment, so the page can be used again by the next test.
+writeFileSync(join(dataDir, 'systemd-run'), `#!/bin/sh\nsleep 2\necho '✗ The build failed.' >>'${dataDir}/update.log'\nexit 1\n`, { mode: 0o755 })
 const gh = await startFakeGitHub({ repos, token: 'e2e-token' })
 
 Object.assign(process.env, {
@@ -65,6 +72,9 @@ Object.assign(process.env, {
   FACTORY_GITHUB_API: gh.url,
   GITHUB_TOKEN: 'e2e-token',
   FACTORY_RETRY_BASE_MS: '100',
+  FACTORY_VERSION: version,
+  FACTORY_INSTALL: 'native',
+  PATH: `${dataDir}:${process.env.PATH}`,
 })
 writeFileSync(join(ROOT, 'e2e/.fixture.json'), JSON.stringify(fixture, null, 2))
 await import('../server/main.ts')

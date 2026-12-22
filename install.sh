@@ -10,7 +10,7 @@
 #
 # --build DIR uses a source checkout instead of downloading.
 # Settings (environment): FACTORY_PORT (4317), FACTORY_BIND (address to listen on). Docker only:
-# FACTORY_IMAGE, FACTORY_TAILSCALE=yes|no (don't ask). Native only: FACTORY_REF (branch, default main).
+# FACTORY_IMAGE, FACTORY_TAILSCALE=yes|no (don't ask). Native only: FACTORY_REF (branch or commit, default main).
 set -eu
 
 # Built by .github/workflows/image.yml
@@ -203,7 +203,11 @@ install_app() {
     tar -C "$BUILD" --exclude=./node_modules --exclude=./data --exclude=./.git --exclude=./web/dist --exclude=./test-results -cf - . | tar -C "$new" -xf -
   else
     step "Downloading Factory"
-    fetch "https://github.com/$REPO/archive/refs/heads/${FACTORY_REF:-main}.tar.gz" | tar -xz -C "$new" --strip-components=1 || die "Could not download Factory."
+    tmp=$(mktemp)
+    fetch "https://github.com/$REPO/archive/${FACTORY_REF:-main}.tar.gz" >"$tmp" && tar -xzf "$tmp" -C "$new" --strip-components=1 || die "Could not download Factory."
+    # GitHub writes the commit into the archive. Factory compares it with main to notice a new version.
+    printf 'FACTORY_VERSION=%s\n' "$(gzip -dc "$tmp" 2>/dev/null | git get-tar-commit-id)" >"$new/version.env"
+    rm -f "$tmp"
   fi
   step "Building Factory (a minute or two)"
   log=$HOME_DIR/build.log
@@ -234,10 +238,13 @@ After=network-online.target
 [Service]
 WorkingDirectory=$HOME_DIR/app
 Environment=FACTORY_SETUP=1
+Environment=FACTORY_INSTALL=native
 Environment=FACTORY_DATA_DIR=$HOME_DIR/data
 Environment=FACTORY_CLAUDE_BIN=$CLAUDE
 Environment=PATH=$HOME_DIR/node/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
 EnvironmentFile=$CONF
+# Which commit this is; not there after --build.
+EnvironmentFile=-$HOME_DIR/app/version.env
 ExecStart=$HOME_DIR/node/bin/node server/main.ts
 # Also retries until the listen address exists (for example a Docker bridge at boot).
 Restart=always
@@ -248,6 +255,17 @@ WantedBy=default.target
 UNIT
   systemctl --user daemon-reload
   systemctl --user enable --quiet factory.service
+}
+
+# The new version did not start: put the previous one back, so the page works again.
+go_back() {
+  [ -d "$HOME_DIR/app.old" ] || die "Factory did not start."
+  rm -rf "$HOME_DIR/app"
+  mv "$HOME_DIR/app.old" "$HOME_DIR/app"
+  # Said before the restart: Factory reads it when it is back (server/update).
+  printf '\033[31m✗ %s\033[0m\n' "The new version did not start, so the previous one is back." >&2
+  systemctl --user restart factory.service
+  exit 1
 }
 
 main_native() {
@@ -284,15 +302,15 @@ main_native() {
   [ ! -d "$HOME_DIR/app" ] || mv "$HOME_DIR/app" "$HOME_DIR/app.old"
   mv "$HOME_DIR/app.new" "$HOME_DIR/app"
   systemctl --user restart factory.service
-  rm -rf "$HOME_DIR/app.old"
 
   case $BIND in 0.0.0.0) probe=127.0.0.1 ;; *) probe=$BIND ;; esac
   i=0
   until curl -fsS -o /dev/null "http://$probe:$PORT/api/auth" 2>/dev/null; do
     i=$((i + 1))
-    [ $i -lt 60 ] || { journalctl --user -u factory.service -n 20 --no-pager >&2 || true; die "Factory did not start."; }
+    [ $i -lt 60 ] || { journalctl --user -u factory.service -n 20 --no-pager >&2 || true; go_back; }
     sleep 1
   done
+  rm -rf "$HOME_DIR/app.old"
   URL=""
   CODE=$(cat "$HOME_DIR/data/setup-code" 2>/dev/null || true)
   done_message

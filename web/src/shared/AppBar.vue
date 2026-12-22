@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import UsageMeter from './UsageMeter.vue'
+import UpdateButton from '@/update/UpdateButton.vue'
 import { useUsage } from './useUsage'
 import { enableNotifications, notificationsEnabled, notificationsSupported } from './notify'
 
@@ -24,6 +25,7 @@ async function toggleNotify() {
     </nav>
     <div class="app-bar-side">
       <UsageMeter v-if="usage" class="app-bar-usage" :usage="usage" />
+      <UpdateButton />
       <button
         v-if="notificationsSupported() && !notifyOn"
         class="app-bar-notify"

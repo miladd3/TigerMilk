@@ -75,6 +75,26 @@ export interface AuthState {
   password: boolean
 }
 
+export interface NewVersion {
+  sha: string
+  /** What each new commit says it does, newest first. */
+  changes: string[]
+  url: string
+}
+
+export interface UpdateState {
+  /** The commit that runs now; null in a checkout, which never looks for updates. */
+  version: string | null
+  /** False in Docker: a container can't replace itself. */
+  canUpdate: boolean
+  latest: NewVersion | null
+  updating: boolean
+  /** Why the last try to install `latest` failed. */
+  error: string | null
+  tasksRunning: number
+  discussionsRunning: number
+}
+
 export interface Connections {
   claude: boolean
   github: boolean

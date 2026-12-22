@@ -22,6 +22,9 @@ COPY package.json ./
 COPY server ./server
 COPY shared ./shared
 # FACTORY_SETUP: locked until the setup code is entered (or FACTORY_PASSWORD is given).
+# The commit this image is built from, to notice newer ones. Last, because it changes with every build.
+ARG FACTORY_VERSION=
+ENV FACTORY_VERSION=$FACTORY_VERSION FACTORY_INSTALL=docker
 ENV FACTORY_SETUP=1 HOST=0.0.0.0 PORT=4317 FACTORY_DATA_DIR=/data HOME=/data/home NODE_ENV=production
 RUN mkdir -p /data/home /repos && chown -R node:node /data /repos
 USER node

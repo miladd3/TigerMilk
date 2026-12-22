@@ -15,6 +15,9 @@ export const env = {
   password: process.env.FACTORY_PASSWORD || undefined,
   /** Stay locked until someone enters the setup code and chooses a password (server/setup/auth.ts). */
   setup: process.env.FACTORY_SETUP === '1',
+  /** The commit that runs here, and how it was installed. Set by install.sh and the Docker image, not in a checkout. */
+  version: process.env.FACTORY_VERSION || null,
+  install: process.env.FACTORY_INSTALL || null,
   /** Extra host names the UI may be reached by when no password is set (comma separated). */
   allowedHosts: (process.env.FACTORY_ALLOWED_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean),
   dataDir,
