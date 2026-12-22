@@ -158,6 +158,7 @@ export function createCodex(report: UsageReporter): Provider {
 
         let lastSnapshot: any
         let tokens = 0
+        let context: number | undefined
         let finalText = ''
         const done = new Promise<{ status: string; error: any }>((resolve) => {
           rpc.onNotification((method, p) => {
@@ -173,7 +174,9 @@ export function createCodex(report: UsageReporter): Provider {
               if (typeof p.delta === 'string') req.onDelta?.(p.delta)
             } else if (method === 'thread/tokenUsage/updated') {
               // `last` is this turn; `total` would count a resumed thread's earlier turns again.
-              tokens += p.tokenUsage?.last?.totalTokens ?? 0
+              const u = p.tokenUsage
+              tokens += u?.last?.totalTokens ?? 0
+              if (u?.last && u.modelContextWindow) context = (u.last.totalTokens / u.modelContextWindow) * 100
             } else if (method === 'account/rateLimits/updated') {
               lastSnapshot = { ...lastSnapshot, ...p.rateLimits }
               report('codex', fromSnapshot(lastSnapshot))
@@ -213,7 +216,7 @@ export function createCodex(report: UsageReporter): Provider {
             throw new Error('codex did not return structured output')
           }
         }
-        return { text: finalText, data: data as T, sessionId: threadId, tokens, costUsd: 0 }
+        return { text: finalText, data: data as T, sessionId: threadId, tokens, costUsd: 0, context }
       } finally {
         rpc.close()
       }

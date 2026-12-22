@@ -1,7 +1,7 @@
 // Discussions: talk to an agent, HTML cards, and the ways out (pull request, task). Real server, fake CLIs.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
 import { addOrigin, git, makeRepo, startServer, waitFor, type TestServer } from '../helpers.ts'
@@ -113,6 +113,7 @@ test('codex answers too, and keeps its session', async () => {
   await idle(s, id, 2)
   const [a, b] = talk(s)
   assert.equal(a.provider, 'codex')
+  assert.deepEqual((await get(s, id)).used, { tokens: 642, costUsd: 0, context: 10, ms: (await get(s, id)).messages.at(-1)!.work!.ms })
   assert.ok(b.resume)
 })
 
@@ -135,6 +136,42 @@ test('a message redirects the working agent; stop ends it and keeps what it wrot
   assert.equal(d.status, 'idle')
   assert.equal(textOf(d, -1), 'You stopped the agent')
   assert.equal((await s.raw('POST', `/api/discussions/${id}/continue`)).status, 409)
+})
+
+test('shows what the replies took, and answers with the picked model', async () => {
+  const { s, repoId } = await setup()
+  const d0 = await s.api<Discussion>('POST', '/api/discussions', { repoId, text: 'Hi', model: 'opus', effort: 'high' })
+  let d = await idle(s, d0.id)
+  assert.deepEqual([d.model, d.effort], ['opus', 'high'])
+  assert.deepEqual([d.used!.tokens, d.used!.costUsd, d.used!.context], [150, 0.01, 4])
+  assert.equal(d.messages.at(-1)!.work!.tokens, 150)
+
+  await s.api('PATCH', `/api/discussions/${d.id}`, { model: 'haiku', effort: '' })
+  await say(s, d.id, 'And?')
+  d = await idle(s, d.id, 2)
+  assert.deepEqual([d.used!.tokens, d.used!.costUsd], [300, 0.02], 'tokens add up; the CLI already adds up the cost')
+  const flag = (i: number, name: string) => { const a: string[] = talk(s)[i].args; return a.includes(name) ? a[a.indexOf(name) + 1] : undefined }
+  assert.deepEqual([flag(0, '--model'), flag(0, '--effort'), flag(1, '--model'), flag(1, '--effort')], ['opus', 'high', 'haiku', undefined])
+
+  assert.equal((await s.raw('PATCH', `/api/discussions/${d.id}`, { model: '--help' })).status, 400)
+  assert.equal((await s.raw('POST', '/api/discussions', { repoId, text: 'x', agent: 'codex', model: 'opus' })).status, 400)
+})
+
+test('images go to the agent as files, and never count as changed code', async () => {
+  const { s, repoId } = await setup()
+  const png = `data:image/png;base64,${Buffer.from('pixels').toString('base64')}`
+  const d0 = await s.api<Discussion>('POST', '/api/discussions', { repoId, text: 'Look', images: [png] })
+  await idle(s, d0.id)
+  await s.api('POST', `/api/discussions/${d0.id}/messages`, { text: 'And this', images: [png] })
+  const d = await idle(s, d0.id, 2)
+  for (const c of talk(s)) {
+    const path = c.prompt.match(/Attached images: (\S+\.png)/)![1]
+    assert.equal(readFileSync(join(c.cwd, path), 'utf8'), 'pixels')
+  }
+  assert.deepEqual([d.changes, d.unpushed], [[], false])
+
+  assert.equal((await s.raw('POST', '/api/discussions', { repoId, text: 'x', images: ['data:text/html;base64,AA'] })).status, 400)
+  assert.equal((await s.api<Discussion[]>('GET', '/api/discussions')).length, 1, 'a refused image leaves no empty discussion')
 })
 
 test('an HTML page is a sealed card at an address nobody can guess', async () => {

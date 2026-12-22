@@ -28,6 +28,7 @@ export function claudeArgs(req: AgentRequest): string[] {
     '--strict-mcp-config',
     '--tools', tools.join(','),
   ]
+  if (req.effort) args.push('--effort', req.effort)
   if (tools.length) args.push('--allowedTools', ...tools)
   if (req.tools === 'edit' || req.tools === 'discuss') args.push('--permission-mode', 'acceptEdits')
   if (req.onDelta) args.push('--include-partial-messages')
@@ -98,6 +99,8 @@ export function createClaude(report: UsageReporter): Provider {
         let result: Record<string, any> | undefined
         let rejectedUntil: number | undefined
         let lastText = ''
+        /** The main agent's last request: its input is what fills the context window. */
+        let last: Record<string, any> | undefined
 
         const handle = (line: string) => {
           let ev: Record<string, any>
@@ -125,6 +128,7 @@ export function createClaude(report: UsageReporter): Provider {
             const d = ev.event?.delta
             if (!ev.parent_tool_use_id && d?.type === 'text_delta' && d.text) req.onDelta?.(d.text)
           } else if (ev.type === 'assistant') {
+            if (!ev.parent_tool_use_id && ev.message?.usage) last = ev.message
             for (const c of ev.message?.content ?? []) {
               if (c.type === 'text' && c.text) {
                 lastText = c.text
@@ -187,7 +191,9 @@ export function createClaude(report: UsageReporter): Provider {
               return reject(new Error('claude did not return structured output'))
             }
           }
-          resolve({ text, data: data as T, sessionId, tokens, costUsd })
+          const window = Object.entries<any>(result.modelUsage ?? {}).find(([name]) => last?.model && name.startsWith(last.model))?.[1].contextWindow
+          const filled = (last?.usage.input_tokens ?? 0) + (last?.usage.cache_read_input_tokens ?? 0) + (last?.usage.cache_creation_input_tokens ?? 0)
+          resolve({ text, data: data as T, sessionId, tokens, costUsd, context: window ? (filled / window) * 100 : undefined })
         }
 
         // A CLI that exits before reading its prompt must not crash the server (EPIPE).

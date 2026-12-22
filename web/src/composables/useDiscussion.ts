@@ -1,6 +1,6 @@
 // One discussion: its messages, the reply being written, and what it can be turned into (SPEC §6.5).
 import { onUnmounted, ref, watch } from 'vue'
-import { deleteJson, getJson, postJson } from '@/lib/http'
+import { deleteJson, getJson, patchJson, postJson } from '@/lib/http'
 import { useBusy } from './useBusy'
 import { useServerEvents } from './useServerEvents'
 import type { DiscussionDetail, HandoffDraft, Task } from '@shared/types'
@@ -60,10 +60,12 @@ export function useDiscussion(id: () => number) {
   return {
     discussion, loadError, busy, error,
     /** True once the server has it. */
-    async send(text: string) {
-      await act(() => postJson(`${base()}/messages`, { text }))
+    async send(text: string, images: string[]) {
+      await act(() => postJson(`${base()}/messages`, { text, images }))
       return !error.value
     },
+    /** From the next answer on; '' = the default. */
+    setModel: (model: string, effort: string) => act(() => patchJson(base(), { model, effort })),
     stop: () => act(() => postJson(`${base()}/stop`)),
     resume: () => act(() => postJson(`${base()}/continue`)),
     recheck: () => act(() => postJson(`${base()}/checks`)),

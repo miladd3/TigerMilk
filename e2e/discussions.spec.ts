@@ -73,6 +73,31 @@ test('stop, redirect, make a task, delete', async ({ page }, info) => {
   await page.getByRole('button', { name: 'Send' }).click()
   await expect(page.getByText('Yes, that works too.')).toBeVisible()
 
+  // A picked model stays, and the reply says what it took.
+  await page.getByLabel('Model', { exact: true }).selectOption('haiku')
+  await page.getByLabel('Effort').selectOption('low')
+  await expect(page.getByText(/^Worked for \d+s · 150 tokens$/)).toBeVisible()
+  await expect(page.getByText('4% context')).toBeVisible()
+
+  // An image, removed and attached again.
+  const png = { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') }
+  await page.getByLabel('Attach images').setInputFiles(png)
+  await page.getByRole('button', { name: 'Remove image 1' }).click()
+  await page.getByLabel('Attach images').setInputFiles(png)
+  await expect(page.getByRole('button', { name: 'Remove image 1' })).toBeVisible()
+  await expectNoSideScroll(page)
+  if (isMobile(info)) await expectTapTargets(page)
+
+  // Asked in words, the agent writes the task; nothing starts before you say so.
+  await page.getByLabel('Message the agent').fill('Make a task to cap the wait')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByText(/Attached images: \.factory-images\/\w+\.png/)).toBeVisible()
+  await expect(page.getByLabel('Model', { exact: true })).toHaveValue('haiku')
+  await page.getByRole('button', { name: 'Edit and start' }).click()
+  await expect(page.getByLabel('Title')).toHaveValue('Cap the retry wait')
+  await expect(page.getByLabel('Description')).toHaveValue('Never wait more than 8 s.')
+  await page.getByRole('button', { name: 'Cancel' }).click()
+
   const here = page.url()
   await page.getByRole('button', { name: 'Make a task' }).click()
   await expect(page.getByLabel('Title')).toHaveValue('Retry failed charges')

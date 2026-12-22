@@ -26,6 +26,6 @@ export function useDiscussions() {
     pending = setTimeout(load, 200)
   })
 
-  const create = (input: { repoId: number; text: string; agent: ProviderName }) => postJson<Discussion>('/discussions', input)
+  const create = (input: { repoId: number; text: string; agent: ProviderName; model: string; effort: string; images: string[] }) => postJson<Discussion>('/discussions', input)
   return { discussions, error, loaded, create }
 }
