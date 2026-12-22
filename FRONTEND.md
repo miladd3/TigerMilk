@@ -53,6 +53,7 @@ TypeScript is the one syntax-wide tool we keep, because the server is TypeScript
     discussions/  chat, hand-off to a pull request or a task
     repos/        picking a repo, factory.yaml settings
     setup/        login, connecting GitHub and Claude
+    update/       the Update button for a new version of Factory
     shared/       used by more than one feature, and wrappers around dependencies (§4)
     router/
     assets/       global CSS (tokens.css, base.css)

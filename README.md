@@ -52,7 +52,9 @@ On a Linux server (Intel/AMD or ARM), either way:
 | Previews | not yet | yes |
 | Data | Docker volume `factory-data` | `~/.local/share/factory/data` |
 
-Both print the address and a setup code. Open the address, enter the code, choose a password, then sign in to Claude, connect GitHub and pick a repository. Run the same command again to update; data is kept.
+Both print the address and a setup code. Open the address, enter the code, choose a password, then sign in to Claude, connect GitHub and pick a repository.
+
+**Updating**: when `main` has something newer, an **Update** button appears at the top of every page, with the list of changes. On a native install it updates Factory: it builds the new version while the old one keeps working, restarts, and goes back to the old one if the new one does not start. Running tasks continue by themselves after the restart; an answer in a discussion that was cut off waits for **Continue**. In Docker the button shows the command to run on the server, which is the install command again. That command also works for a native install. Data and settings are kept.
 
 Docker installs Docker if needed and offers Tailscale for private HTTPS access. Native installs Node.js and the `claude` CLI into the user's home and runs Factory as a systemd user service (`systemctl --user status factory`, `journalctl --user -u factory -f`); it needs `git` and `curl`, and refuses to run as root or as a user in the `sudo`, `docker` or similar groups, because agents get that user's rights. Its settings are in `~/.config/factory/env` (`HOST`, `PORT`, and any variable from the table below).
 
@@ -170,6 +172,7 @@ cd /path/to/factory && GITHUB_TOKEN=github_pat_... npm run factory
 | `discussions/` | Chat with an agent, hand-off to a pull request or a task |
 | `repos/` | The list of repositories and `factory.yaml` |
 | `setup/` | Login, connecting GitHub and Claude |
+| `update/` | Noticing a new version of Factory, and installing it |
 | `shared/` | What more than one feature uses |
 
 Only in `server/`: `app.ts` lists every API route, `agents/` runs the `claude` and `codex` CLIs and their queue, and `prompts/` holds every prompt.

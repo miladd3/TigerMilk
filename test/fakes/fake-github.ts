@@ -70,6 +70,14 @@ export function startFakeGitHub(opts: { repos: Record<string, string>; token: st
       res.writeHead(status, { 'content-type': 'application/json' })
       res.end(JSON.stringify(data))
     }
+    // Factory looks for its own new version without a token, as anyone can on a public repository.
+    const compare = url.pathname.match(/^\/repos\/([^/]+\/[^/]+)\/compare\/(\w+)\.\.\.(\w+)$/)
+    if (compare && opts.repos[compare[1]]) {
+      const lines = g(opts.repos[compare[1]], 'log', '--reverse', '--format=%H%x09%P%x09%s', `${compare[2]}..${compare[3]}`).split('\n').filter(Boolean)
+      return reply(200, { commits: lines.map((l) => l.split('\t')).map(([sha, parents, message]) => ({ sha, parents: parents.split(' '), commit: { message } })) })
+    }
+    const file = url.pathname.match(/^\/repos\/([^/]+\/[^/]+)\/contents\/(.+)$/)
+    if (file && opts.repos[file[1]]) return res.end(g(opts.repos[file[1]], 'show', `${url.searchParams.get('ref')}:${file[2]}`))
     if (req.headers.authorization !== `Bearer ${opts.token}`) return reply(401, { message: 'Bad credentials' })
     const repoJson = (slug: string) => ({ full_name: slug, private: true, clone_url: opts.repos[slug], default_branch: 'main' })
     if (url.pathname === '/user') return reply(200, { login: 'me' })

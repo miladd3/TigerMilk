@@ -14,6 +14,7 @@ import * as merging from './tasks/merge.ts'
 import * as discussions from './discussions/discussions.ts'
 import * as htmlcard from './shared/htmlcard.ts'
 import * as preview from './tasks/preview.ts'
+import * as update from './update/update.ts'
 import * as usage from './agents/usage.ts'
 import * as queue from './agents/queue.ts'
 import { providers } from './agents/index.ts'
@@ -140,6 +141,10 @@ route('GET', '/api/connect/github/repos', () => connect.githubRepos())
 route('POST', '/api/repos/clone', (_, __, b) => connect.clone(b.slug))
 
 route('GET', '/api/usage', () => usageReport())
+
+// a new version of Factory itself
+route('GET', '/api/update', () => update.state())
+route('POST', '/api/update', () => update.start())
 
 async function readBody(req: IncomingMessage): Promise<any> {
   let s = ''
