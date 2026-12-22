@@ -9,6 +9,7 @@ import * as git from '../shared/git.ts'
 import * as htmlcard from '../shared/htmlcard.ts'
 import * as prompts from '../shared/prompts.ts'
 import * as repos from '../repos/repos.ts'
+import { modelName } from '../repos/config.ts'
 import * as review from '../review/review.ts'
 import * as usage from '../agents/usage.ts'
 import { env } from '../shared/env.ts'
@@ -30,7 +31,6 @@ import { interactive, providers } from '../agents/index.ts'
 import { defaultModel } from '../agents/model.ts'
 import { LimitError, isSessionGone } from '../agents/types.ts'
 import { splitHtml, pageTitle } from '../../shared/html.ts'
-import { CLAUDE_MODELS, EFFORTS } from '../../shared/models.ts'
 import type {
   Decision, Discussion, DiscussionChecks, DiscussionDetail, DiscussionMessage, DiscussionStatus, FactoryConfig, HandoffDraft,
   ProviderName, Repo, Task, TaskState,
@@ -313,19 +313,18 @@ async function saveImages(id: number, images: unknown): Promise<string> {
   return `\n\nAttached images: ${files.map((f) => `${IMAGE_DIR}/${f.name}`).join(', ')}`
 }
 
-function checkModel(agent: ProviderName, input: { model?: unknown; effort?: unknown }): Pick<Row, 'model' | 'effort'> {
-  const pick = (v: unknown, allowed: readonly string[], name: string) => {
-    if (v === undefined || v === null || v === '') return null
-    if (agent !== 'claude') throw new HttpError(400, `${name} can only be picked for claude`)
-    if (!allowed.includes(v as string)) throw new HttpError(400, `${name} must be one of ${allowed.join(', ')}`)
-    return v as string
-  }
-  return { model: pick(input.model, CLAUDE_MODELS, 'model'), effort: pick(input.effort, EFFORTS, 'effort') }
+/** The CLI decides whether it knows the name; here it only has to be one, not a flag. */
+function checkModel(input: { model?: unknown; effort?: unknown }): Pick<Row, 'model' | 'effort'> {
+  const problems: string[] = []
+  const pick = (v: unknown, name: string) => modelName(v || undefined, name, problems) ?? null
+  const picked = { model: pick(input.model, 'model'), effort: pick(input.effort, 'effort') }
+  if (problems.length) throw new HttpError(400, problems.join('; '))
+  return picked
 }
 
 /** From the next answer on. */
 export function setModel(id: number, input: { model?: unknown; effort?: unknown }): Discussion {
-  patch(id, checkModel(row(id).agent, input))
+  patch(id, checkModel(input))
   return toDiscussion(row(id))
 }
 
@@ -334,7 +333,7 @@ export async function create(input: { repoId: number; text: string; agent?: Prov
   const repo = repos.byId(Number(input.repoId))
   const agent = input.agent ?? (await repos.config(repo.path)).agents.default
   if (!(agent in providers)) throw new HttpError(400, 'agent must be claude or codex')
-  const { model, effort } = checkModel(agent, input)
+  const { model, effort } = checkModel(input)
   const title = shorten(text.split('\n')[0], 80)
   const id = db.run('INSERT INTO discussions (repo_id, title, agent, model, effort, status, base, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     repo.id, title, agent, model, effort, 'idle', repo.defaultBranch, db.now(), db.now())

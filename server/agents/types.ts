@@ -1,5 +1,5 @@
 // What the rest of the server knows about agents. Providers wrap the official CLIs (SPEC §8.1).
-import type { ProviderName } from '../../shared/types.ts'
+import type { AgentModel, ProviderName } from '../../shared/types.ts'
 
 /** discuss = edit, plus the web. */
 export type ToolMode = 'none' | 'read' | 'edit' | 'discuss'
@@ -11,7 +11,7 @@ export interface AgentRequest {
   model?: 'fast' | 'smart'
   /** The model factory.yaml names; wins over `model`. */
   modelName?: string
-  /** Claude only: how hard it thinks (--effort). */
+  /** How hard it thinks. */
   effort?: string
   tools: ToolMode
   /** JSON schema the final answer must follow. */
@@ -65,6 +65,8 @@ export interface Provider {
   name: ProviderName
   /** Binary present and logged in. Cached briefly; `fresh` asks again. */
   available(fresh?: boolean): Promise<boolean>
+  /** What the CLI offers, asked from the CLI itself; `isDefault` is its own choice. No prompt is sent. */
+  models(): Promise<(AgentModel & { isDefault: boolean })[]>
   run<T = unknown>(req: AgentRequest): Promise<AgentResult<T>>
 }
 

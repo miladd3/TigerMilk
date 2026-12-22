@@ -230,7 +230,7 @@ A place to talk to an agent (`claude` or `codex`) about a repository without sta
 
 - Each discussion has one agent session and its own git worktree and branch. The agent can read, run and change code there, and look things up on the web. It never commits or pushes.
 - Replies show while they are written. A message sent meanwhile stops the agent and is answered in the same session. At the plan limit a discussion waits and goes on like a task (§8.2).
-- For claude you pick the model and the effort, also between replies. codex uses its own default.
+- You pick the model and the effort, also between replies. The list, with exact versions, comes from the agent's own CLI.
 - Each finished reply says how long it took and its tokens. Under the message box: how full the context is, the tokens, and the CLI's cost estimate. A number the CLI doesn't report is left out. Stopped replies are not counted.
 - You can paste or attach images. They are saved in the worktree, in a folder git ignores, and the agent gets their paths.
 - **HTML card**: a reply can hold a whole HTML page. It shows as a card in the chat, with Full screen and New tab. The page is sealed: it runs its own scripts, but has its own origin (CSP `sandbox`), so it can't read Factory's storage or call its API.

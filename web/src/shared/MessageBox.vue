@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 
-/** The box you type a message to an agent in. Buttons or a hint go in the slot. `attach`: takes images too. */
-const props = defineProps<{ label: string; placeholder: string; busy?: boolean; error?: string | null; sendLabel?: string; rows?: number; attach?: boolean }>()
-const emit = defineEmits<{ send: [text: string, done: () => void, images: string[]] }>()
+/** The box you type a message to an agent in. Choices or a hint go in the slot. `attach`: takes images too. `stoppable`: an empty box offers Stop. */
+const props = defineProps<{ label: string; placeholder: string; busy?: boolean; error?: string | null; sendLabel?: string; rows?: number; attach?: boolean; stoppable?: boolean }>()
+const emit = defineEmits<{ send: [text: string, done: () => void, images: string[]]; stop: [] }>()
 const text = ref('')
 /** Data URLs. */
 const images = ref<string[]>([])
@@ -56,47 +56,59 @@ function onKey(e: KeyboardEvent) {
       </li>
     </ul>
     <div class="message-box-bar">
-      <label v-if="attach" class="message-box-attach">
-        Image
+      <label v-if="attach" class="message-box-attach" title="Attach images">
+        <svg class="message-box-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m16 9.5-6 6a3.9 3.9 0 0 1-5.5-5.500l6.5-6.500a2.6 2.6 0 0 1 3.7 3.700l-6.4 6.400a1.3 1.3 0 0 1-1.9-1.900l5.6-5.5" /></svg>
         <input class="message-box-file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple aria-label="Attach images" @change="onPick">
       </label>
       <slot />
-      <button class="message-box-send" type="submit" :disabled="busy || !text.trim()">{{ sendLabel ?? 'Send' }}</button>
+      <button v-if="stoppable && !text.trim()" class="message-box-send" type="button" aria-label="Stop" title="Stop" :disabled="busy" @click="emit('stop')">
+        <svg class="message-box-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="6" width="8" height="8" rx="1.5" fill="currentColor" /></svg>
+      </button>
+      <button v-else class="message-box-send" type="submit" :aria-label="sendLabel ?? 'Send'" :title="sendLabel ?? 'Send'" :disabled="busy || !text.trim()">
+        <svg class="message-box-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.500v-11m-4.5 4.5 4.5-4.5 4.5 4.5" /></svg>
+      </button>
     </div>
     <p v-if="error" class="message-box-error" role="alert">{{ error }}</p>
   </form>
 </template>
 
 <style scoped>
-.message-box { border: 2px solid var(--color-text); background: var(--color-surface); &:focus-within { border-color: var(--color-select); } }
+.message-box { border: 1px solid var(--color-border); border-radius: var(--radius-box); background: var(--color-surface); &:focus-within { border-color: var(--color-text-muted); } }
 .message-box-input {
   display: block;
   width: 100%;
   max-height: 40dvh;
-  padding: var(--space-3) var(--space-3) 0;
+  padding: 14px var(--space-4) var(--space-1);
   border: none;
   background: transparent;
   font-size: 16px;
+  line-height: 1.5;
   resize: none;
   field-sizing: content;
   &:focus { outline: none; }
+  &::placeholder { color: var(--color-text-muted); }
 }
-.message-box-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2); }
-.message-box-images { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: var(--space-2) var(--space-3) 0; list-style: none; }
-.message-box-image { display: block; padding: 0; border: 1px solid var(--color-border); background: none; cursor: pointer; &:hover { border-color: var(--color-important); } }
+.message-box-bar { display: flex; align-items: center; gap: 2px; padding: var(--space-1) var(--space-2) var(--space-2); }
+.message-box-images { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: var(--space-2) var(--space-4); list-style: none; }
+.message-box-image { display: block; padding: 0; border: none; border-radius: var(--radius-control); background: none; overflow: hidden; cursor: pointer; &:hover { opacity: 0.6; } }
 .message-box-thumb { display: block; width: 56px; height: 56px; object-fit: cover; }
-.message-box-attach { position: relative; display: inline-flex; align-items: center; min-height: 36px; padding: 0 var(--space-3); border: 1px solid var(--color-border); font-size: var(--text-sm); cursor: pointer; &:hover { border-color: var(--color-text); } &:focus-within { outline: 2px solid var(--color-focus); } }
+.message-box-icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.message-box-attach { position: relative; flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-control); color: var(--color-text-muted); &:hover { background: var(--color-surface-2); color: var(--color-text); } &:focus-within { outline: 2px solid var(--color-focus); } }
 .message-box-file { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; &::file-selector-button { cursor: pointer; } }
 .message-box-send {
-  min-height: 36px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
   margin-left: auto;
-  padding: 0 var(--space-4);
-  border: 1px solid var(--color-select);
-  background: var(--color-select);
-  color: var(--color-select-text);
-  font-weight: 700;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: var(--color-accent-text);
   cursor: pointer;
-  &:disabled { opacity: 0.45; cursor: default; }
+  &:disabled { background: var(--color-surface-2); color: var(--color-text-muted); cursor: default; }
 }
-.message-box-error { margin: 0; padding: 0 var(--space-3) var(--space-2); color: var(--color-important); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.message-box-error { margin: 0; padding: 0 var(--space-4) var(--space-3); color: var(--color-important); font-size: var(--text-sm); overflow-wrap: anywhere; }
 </style>

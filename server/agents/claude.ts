@@ -39,6 +39,12 @@ export function claudeArgs(req: AgentRequest): string[] {
   return args
 }
 
+/** claude-opus-5-5 → Opus 5.5. Any other name stays as it is. */
+export function modelLabel(id: string): string {
+  const m = id.match(/^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)/)
+  return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}` : id
+}
+
 /** After its final answer the CLI normally exits at once; if it doesn't (it waits for a command still running), stop it. */
 const EXIT_GRACE_MS = 5000
 
@@ -71,6 +77,30 @@ export function createClaude(report: UsageReporter): Provider {
       })
       availableCache = { at: Date.now(), ok }
       return ok
+    },
+
+    // The control request the Agent SDK opens every session with (docs/notes/claude-stream-json.md).
+    models() {
+      return new Promise((resolve, reject) => {
+        const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--setting-sources', '', '--strict-mcp-config', '--no-session-persistence']
+        const p = spawn(env.claudeBin, args, { env: safeEnv(), stdio: ['pipe', 'pipe', 'ignore'], timeout: 15_000 })
+        let out = ''
+        p.stdout.on('data', (c) => (out += c))
+        p.on('error', reject)
+        p.on('close', () => {
+          try {
+            const line = out.split('\n').find((l) => l.includes('"control_response"'))!
+            const list: Record<string, any>[] = JSON.parse(line).response.response.models
+            resolve(list.filter((m) => m.value !== 'default').map((m) => ({
+              value: m.value, name: m.resolvedModel ? modelLabel(m.resolvedModel) : m.displayName, efforts: m.supportedEffortLevels ?? [], isDefault: false,
+            })))
+          } catch {
+            reject(new Error('claude did not list its models'))
+          }
+        })
+        p.stdin.on('error', () => {})
+        p.stdin.end('{"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}\n')
+      })
     },
 
     run<T>(req: AgentRequest): Promise<AgentResult<T>> {

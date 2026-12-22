@@ -538,7 +538,7 @@ export interface Discussion {
   repoId: number
   title: string
   agent: ProviderName
-  /** Picked for claude; the default when missing. */
+  /** Picked by you; the default when missing. */
   model?: string
   effort?: string
   status: DiscussionStatus
@@ -616,6 +616,22 @@ export interface ProviderUsage {
   runningBackground: number
   runningInteractive: number
   queued: number
+}
+
+/** A model as the agent's own CLI lists it. */
+export interface AgentModel {
+  /** What the CLI takes, like opus. */
+  value: string
+  /** With its version, like Opus 5.5. */
+  name: string
+  efforts: string[]
+}
+
+export interface AgentModels {
+  agent: ProviderName
+  /** The value of the model that answers when none is picked. */
+  default: string
+  models: AgentModel[]
 }
 
 export interface UsageReport {

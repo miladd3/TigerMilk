@@ -60,28 +60,29 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.html-card { margin: 0; border: 1px solid var(--color-border); background: var(--color-surface); min-width: 0; }
+/* Not clipped, and the frame ends above the round corners: a frame with clipped corners can miss clicks on a phone. */
+.html-card { margin: 0; padding-bottom: var(--radius-box); border: 1px solid var(--color-border); border-radius: var(--radius-box); background: var(--color-surface); min-width: 0; }
 .html-card-bar {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
-  border-bottom: 1px solid var(--color-border);
 }
-.html-card-title { flex: 1; min-width: 0; font-family: var(--font-name); font-size: var(--text-sm); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.html-card-title { flex: 1; min-width: 0; font-size: var(--text-sm); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .html-card-action {
   flex: none;
   display: inline-flex;
   align-items: center;
   min-height: 30px;
   padding: 0 10px;
-  border: 1px solid transparent;
+  border: none;
+  border-radius: var(--radius-control);
   background: none;
   color: var(--color-text);
   font-size: var(--text-sm);
   text-decoration: none;
   cursor: pointer;
-  &:hover { border-color: var(--color-border); background: var(--color-select-soft); }
+  &:hover { background: var(--color-surface-2); }
 }
 /* color-scheme: the page inside follows light and dark like the app around it. */
 .html-card-frame { display: block; width: 100%; height: var(--html-card-height); border: none; color-scheme: light dark; }

@@ -47,6 +47,13 @@ if (args[0] === '--version') {
   console.log('9.9.9 (fake claude)')
   process.exit(0)
 }
+if (args.includes('--input-format')) {
+  const efforts = ['low', 'medium', 'high', 'xhigh', 'max']
+  const models = [['default', 'claude-opus-5-5'], ['opus', 'claude-opus-5-5'], ['sonnet', 'claude-sonnet-5'], ['haiku', 'claude-haiku-4-5-20251001']]
+    .map(([value, resolvedModel]) => ({ value, resolvedModel, displayName: value, description: '', supportedEffortLevels: value === 'haiku' ? undefined : efforts }))
+  console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: '1', response: { commands: [], models } } }))
+  process.exit(0)
+}
 const flag = (name: string) => {
   const i = args.indexOf(name)
   return i >= 0 ? args[i + 1] : undefined
