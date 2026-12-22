@@ -160,6 +160,12 @@ export function run(sql: string, ...params: (string | number | null)[]): number 
   return Number(db.prepare(sql).run(...params).lastInsertRowid)
 }
 
+/** Set some columns of the row with this id. */
+export function update(table: string, id: number, patch: object) {
+  const cols = Object.entries(patch) as [string, string | number | null][]
+  run(`UPDATE ${table} SET ${cols.map(([c]) => `${c} = ?`).join(', ')} WHERE id = ?`, ...cols.map(([, v]) => v), id)
+}
+
 export function cacheGet<T>(key: string): T | undefined {
   const row = get<{ value: string }>('SELECT value FROM cache WHERE key = ?', key)
   return row ? (JSON.parse(row.value) as T) : undefined

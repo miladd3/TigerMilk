@@ -4,10 +4,10 @@ import * as git from '../shared/git.ts'
 import * as repos from '../repos/repos.ts'
 import * as review from '../review/review.ts'
 import * as preview from './preview.ts'
-import { env } from '../shared/env.ts'
 import { notify } from '../shared/events.ts'
 import { HttpError } from '../repos/repos.ts'
 import { host } from '../shared/github.ts'
+import { checkPull, pushAndOpenPull } from '../shared/pull.ts'
 import { spec } from './spec.ts'
 import { type TaskRow, toTask, taskRow, expect, patchTask, setState, addApproval, exclusive } from './store.ts'
 import type { FactoryConfig, Task } from '../../shared/types.ts'
@@ -39,14 +39,12 @@ export async function openPullRequest(id: number) {
   const repo = repos.byId(r.repo_id)
   const cfg = await repos.config(repo.path)
   if (cfg.git.host === 'github' && repo.github) {
-    await git.push(repo.path, r.branch!, env.github.token)
     const s = spec(id)
     const body = [
       s ? `## Goal\n${s.goal}\n\n## Acceptance criteria\n${s.criteria.map((c) => `- [x] ${c}`).join('\n')}` : r.body,
       `\nOpened by Factory (task #${id}) after human review.`,
     ].join('\n')
-    const pr = (await host.findOpenPull(repo.github, r.branch!)) ??
-      (await host.createPull(repo.github, { title: r.title, body, head: r.branch!, base: r.base.replace(/^origin\//, '') }))
+    const pr = await pushAndOpenPull(repo, { branch: r.branch!, base: r.base, title: r.title, body })
     setState(id, 'ready_to_merge', { pr_number: pr.number, pr_url: pr.url })
     notify('Pull request ready', `#${id} ${r.title}: ${pr.url}`, id)
   } else {
@@ -96,19 +94,15 @@ async function finish(id: number) {
 /** Notice PRs merged on GitHub. */
 export async function pollMerged() {
   for (const r of db.all<TaskRow>("SELECT * FROM tasks WHERE state = 'ready_to_merge' AND pr_number IS NOT NULL")) {
-    const repo = repos.byId(r.repo_id)
-    if (!repo.github) continue
-    try {
-      const pr = await host.getPull(repo.github, r.pr_number!)
-      if (pr.merged) {
+    await checkPull(r.repo_id, r.pr_number!, {
+      merged: async () => {
         addApproval(r.id, 'merge', 'approved', 'merged on GitHub')
         await finish(r.id)
-      } else if (pr.state === 'closed') {
+      },
+      closed: () => {
         setState(r.id, 'failed', { error: `PR #${r.pr_number} was closed on GitHub without merging. Retry runs the checks again and opens a new PR after review.` })
         notify('PR closed', `#${r.id} ${r.title}: PR #${r.pr_number} closed without merging`, r.id)
-      }
-    } catch (e) {
-      console.warn(`[task] could not check PR #${r.pr_number}:`, (e as Error).message)
-    }
+      },
+    })
   }
 }

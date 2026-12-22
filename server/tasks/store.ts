@@ -1,6 +1,7 @@
 // Tasks and their runs in the database: read a row, change it, tell the browsers. Every other file here uses this.
 import * as db from '../shared/db.ts'
 import { emit } from '../shared/events.ts'
+import { lock } from '../shared/lock.ts'
 import { HttpError } from '../repos/repos.ts'
 import type { Decision, Gate, ProviderName, Run, RunEvent, RunStage, Task, TaskState } from '../../shared/types.ts'
 
@@ -65,10 +66,7 @@ export function expect(id: number, states: TaskState[]): TaskRow {
 }
 
 export function patchTask(id: number, patch: Partial<Omit<TaskRow, 'id'>>) {
-  const keys = Object.keys(patch)
-  if (keys.length === 0) return
-  db.run(`UPDATE tasks SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`,
-    ...keys.map((k) => (patch as Record<string, string | number | null>)[k]), db.now(), id)
+  db.update('tasks', id, { ...patch, updated_at: db.now() })
   emit({ type: 'task', taskId: id })
 }
 
@@ -77,9 +75,7 @@ export function setState(id: number, state: TaskState, extra: Partial<Omit<TaskR
 }
 
 export function patchRun(id: number, patch: Partial<Omit<RunRow, 'id'>>) {
-  const keys = Object.keys(patch)
-  db.run(`UPDATE runs SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`,
-    ...keys.map((k) => (patch as Record<string, string | number | null>)[k]), id)
+  db.update('runs', id, patch)
   emit({ type: 'run', taskId: runRow(id).task_id, runId: id })
 }
 
@@ -112,15 +108,5 @@ export function addApproval(taskId: number, gate: Gate, decision: Decision, comm
     taskId, gate, decision, comment?.trim() || null, db.now(), messageId ?? null)
 }
 
-/** One human action per task at a time (double clicks, two devices). */
-const busy = new Set<number>()
-
-export async function exclusive<T>(id: number, fn: () => Promise<T>): Promise<T> {
-  if (busy.has(id)) throw new HttpError(409, 'another action on this task is still running')
-  busy.add(id)
-  try {
-    return await fn()
-  } finally {
-    busy.delete(id)
-  }
-}
+/** One human action per task at a time. */
+export const exclusive = lock('another action on this task is still running').run

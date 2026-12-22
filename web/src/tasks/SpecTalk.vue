@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import DiscussionThread from '@/discussions/DiscussionThread.vue'
-import DiscussionComposer from '@/discussions/DiscussionComposer.vue'
+import MessageBox from '@/shared/MessageBox.vue'
 import { useDiscussion } from '@/discussions/useDiscussion'
 import { useBusy } from '@/shared/useBusy'
 import { postJson } from '@/shared/http'
@@ -58,7 +58,7 @@ function putInSpec() {
       <button v-if="canChange && settled" class="spec-talk-button" type="button" :disabled="changing" @click="putInSpec">Put this in the spec</button>
     </div>
 
-    <DiscussionComposer
+    <MessageBox
       label="Message about the spec"
       :placeholder="active === 'ask' ? 'Ask about the spec: why this way, what happens if…' : 'Say what to change: show the failure path, keep the old endpoint…'"
       :send-label="active === 'ask' ? 'Ask' : 'New draft'"
@@ -78,7 +78,7 @@ function putInSpec() {
           @click="mode = m.id"
         >{{ m.label }}</button>
       </div>
-    </DiscussionComposer>
+    </MessageBox>
     <p v-if="canChange" class="spec-talk-note">
       {{ active === 'ask' ? 'Answers don\'t change the spec.' : 'The agent rewrites the page and the lists together, with your edits. The current draft is kept.' }}
     </p>

@@ -3,13 +3,14 @@ import * as db from '../shared/db.ts'
 import * as prompts from '../shared/prompts.ts'
 import * as git from '../shared/git.ts'
 import { notify } from '../shared/events.ts'
-import { sh } from '../shared/shell.ts'
+import { runCommands } from '../shared/shell.ts'
+import { dropLeftovers } from '../shared/worktree.ts'
 import { callAgent } from './call-agent.ts'
 import { taskText, specText } from './spec.ts'
 import { type Outcome, type Setup, stepOf } from './stages.ts'
 import { taskRow, runRow, setState, patchRun, log, stepName } from './store.ts'
 import { committed, revertLocked } from './worktree.ts'
-import type { VerifyReport, VerifyResult } from '../../shared/types.ts'
+import type { VerifyReport } from '../../shared/types.ts'
 
 const REVIEW_SCHEMA = {
   type: 'object', required: ['pass', 'summary', 'issues'],
@@ -36,15 +37,8 @@ export async function runVerify(runId: number, { cfg, prompts: set }: Setup, sig
   const r = runRow(runId)
   const t = taskRow(r.task_id)
   const wt = t.worktree!
-  const commands: VerifyResult[] = []
-  for (const c of cfg.verify.commands) {
-    log(runId, 'tool', `$ ${c}`)
-    const res = await sh(c, wt, signal)
-    if (signal.aborted) throw new Error('cancelled')
-    log(runId, res.ok ? 'text' : 'error', `${res.ok ? 'passed' : `failed (exit ${res.exitCode})`}: ${c}`)
-    commands.push(res)
-    if (!res.ok) break
-  }
+  const commands = await runCommands(cfg.verify.commands, wt, signal, (kind, text) => log(runId, kind, text))
+  if (signal.aborted) throw new Error('cancelled')
   let ai: VerifyReport['ai']
   const skipAi = cfg.skip.includes('ai_review')
   if (!skipAi && commands.every((c) => c.ok)) {
@@ -80,10 +74,8 @@ export async function runOwnStep(runId: number, { cfg, prompts: set }: Setup, si
   if (!step) throw new Error(`factory.yaml has no step ${stepName(r.stage)}`)
   let found: Verdict
   if (step.command) {
-    log(runId, 'tool', `$ ${step.command}`)
-    const res = await sh(step.command, wt, signal)
+    const [res] = await runCommands([step.command], wt, signal, (kind, text) => log(runId, kind, text))
     if (signal.aborted) throw new Error('cancelled')
-    log(runId, res.ok ? 'text' : 'error', `${res.ok ? 'passed' : `failed (exit ${res.exitCode})`}: ${step.command}`)
     found = { pass: res.ok, summary: res.ok ? '' : `\`${step.command}\` failed (exit ${res.exitCode}).${res.output.trim() ? ` Output:\n${res.output.trim().slice(-3000)}` : ''}`, issues: [] }
   } else {
     const diff = await git.unifiedDiff(wt, t.base, 'HEAD')
@@ -104,9 +96,8 @@ export async function runOwnStep(runId: number, { cfg, prompts: set }: Setup, si
     const sha = await git.commitAll(wt, `${step.name}: ${t.title}\n\nFactory task #${t.id}`)
     if (sha) committed(runId, sha)
   } else {
-    // Everything was committed before the step: what is left over now is not part of the change.
-    await git.git(wt, ['reset', '-q', '--hard'])
-    await git.git(wt, ['clean', '-fdq'])
+    // A step that only reads changes nothing.
+    await dropLeftovers(wt)
   }
   patchRun(runId, { status: 'done', finished_at: db.now() })
   if (found.pass) return { then: 'next' }

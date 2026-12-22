@@ -2,7 +2,7 @@
 import { onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AppBar from '@/shared/AppBar.vue'
-import DiscussionComposer from './DiscussionComposer.vue'
+import MessageBox from '@/shared/MessageBox.vue'
 import ModelPicker from './ModelPicker.vue'
 import { useBusy } from '@/shared/useBusy'
 import { useDiscussions } from './useDiscussions'
@@ -48,7 +48,7 @@ onMounted(() => load().finally(() => (reposLoaded.value = true)))
     <AppBar :settings-to="current ? `/repos/${current.id}/settings` : undefined" />
     <main class="discussions-view-main">
       <h1 class="discussions-view-title">What do you want to talk about?</h1>
-      <DiscussionComposer v-if="current" label="Start a discussion" placeholder="Ask about the code, think out loud, or try an idea." send-label="Start" :rows="3" attach :busy="busy" :error="error" @send="start">
+      <MessageBox v-if="current" label="Start a discussion" placeholder="Ask about the code, think out loud, or try an idea." send-label="Start" :rows="3" attach :busy="busy" :error="error" @send="start">
         <select class="discussions-view-select" aria-label="Repository" :value="current.id" @change="select(Number(($event.target as HTMLSelectElement).value))">
           <option v-for="r in repos" :key="r.id" :value="r.id">{{ r.name }}</option>
         </select>
@@ -57,7 +57,7 @@ onMounted(() => load().finally(() => (reposLoaded.value = true)))
           <option value="codex">codex</option>
         </select>
         <ModelPicker v-if="agent === 'claude'" v-model:model="model" v-model:effort="effort" />
-      </DiscussionComposer>
+      </MessageBox>
       <p v-else-if="reposLoaded" class="discussions-view-empty"><RouterLink to="/">Add a repository</RouterLink> first.</p>
 
       <p v-if="listError" class="discussions-view-error" role="alert">{{ listError }}</p>
