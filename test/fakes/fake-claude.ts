@@ -6,7 +6,7 @@ import { dirname, join, matchesGlob } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 
-export type Kind = 'spec' | 'implement' | 'review' | 'step' | 'overview' | 'labels' | 'flow' | 'ask' | 'discuss' | 'draft'
+export type Kind = 'spec' | 'implement' | 'review' | 'step' | 'overview' | 'notes' | 'scope' | 'why' | 'ask' | 'discuss' | 'draft'
 export interface Step {
   kind: Kind
   /** Apply only to the nth call of this kind (1-based). Omit for every call. */
@@ -60,10 +60,11 @@ const kind: Kind = schemaText.includes('touchMap') ? 'spec'
   : prompt.startsWith('Your step is') ? 'step'
   : schemaText.includes('"pass"') ? 'review'
   : schemaText.includes('overall') ? 'overview'
-  : schemaText.includes('"steps"') ? 'flow'
-  : schemaText.includes('labels') ? 'labels'
+  : schemaText.includes('"notes"') ? 'notes'
+  : schemaText.includes('"asked"') ? 'scope'
   : schemaText.includes('"body"') ? 'draft'
   : flag('--append-system-prompt')?.match(/Factory discussion|Factory spec chat/) ? 'discuss'
+  : prompt.includes('Explain in simple words why') ? 'why'
   : 'ask'
 const resume = flag('--resume')
 const session = resume ?? randomUUID()
@@ -146,6 +147,14 @@ const PAGE = `<!doctype html>
 <button onclick="this.after(Object.assign(document.createElement('div'), { style: 'height: 300px', id: 'more', textContent: 'More' }))">More</button>
 <script>try { localStorage.getItem('x'); sealed.textContent = 'open' } catch { sealed.textContent = 'sealed' }</script></body></html>`
 
+/** One added line of a file in the prompt's diff, to quote as proof. */
+const quote = (part: string) => part.match(/^\+(?!\+)\s*(\S.*\w{4}.*)$/m)?.[1] ?? 'no such line'
+
+function newFilePoints(path: string) {
+  const diff = prompt.split(/^(?=diff --git )/m).find((d) => d.includes(`+++ b/${path}`) && d.includes('new file mode'))
+  return diff ? [{ title: 'Waits longer after each try', text: 'A provider that is down gets time to recover.', evidence: quote(diff), unsure: false }] : []
+}
+
 let data: unknown
 let text = ''
 switch (kind) {
@@ -156,7 +165,7 @@ switch (kind) {
     break
   case 'implement': {
     if (step.action === 'question') {
-      data = { status: 'question', question: 'Should refunds also be retried?', summary: '', labels: [] }
+      data = { status: 'question', question: 'Should refunds also be retried?', summary: '' }
       break
     }
     const files = step.writeFiles ?? {
@@ -167,8 +176,7 @@ switch (kind) {
     const locks = prompt.match(/^Locked by the human, do not change \(files or globs\): (.+)$/m)?.[1].split(', ') ?? []
     const allowed = step.writeFiles ? files : Object.fromEntries(Object.entries(files).filter(([p]) => !locks.some((g) => g === p || matchesGlob(p, g))))
     if (step.action !== 'empty') write(allowed)
-    data = { status: 'done', summary: `Implemented the feature (attempt ${nth}).`,
-      labels: [{ file: 'src/billing/feature.ts', symbol: 'feature', word: 'computes', sentence: 'Computes the feature value from n.' }] }
+    data = { status: 'done', summary: `Implemented the feature (attempt ${nth}).` }
     break
   }
   case 'review':
@@ -190,23 +198,34 @@ switch (kind) {
   case 'overview': {
     const files = [...prompt.matchAll(/^- (\S+) \(/gm)].map((m) => m[1])
     data = { overall: 'Retries failed charges and adds tests.', boringSummary: `updated ${files.length} files`,
-      files: files.map((path) => ({ path, summary: `changes ${path.split('/').pop()}`, risky: /types\/payment/.test(path), reason: /types\/payment/.test(path) ? 'changes a public payment type' : '' })) }
+      files: files.map((path) => ({ path, summary: `changes ${path.split('/').pop()}`, risky: /types\/payment/.test(path), reason: /types\/payment/.test(path) ? 'changes a public payment type' : '',
+        why: `The change needs ${path.split('/').pop()} to retry a failed charge.`, points: newFilePoints(path) })) }
     break
   }
-  case 'labels': {
-    const syms = [...prompt.matchAll(/^### (\S+) :: (\S+) \(/gm)]
-    const one = prompt.match(/Label this one symbol \(\w+ (\S+) in (\S+)\)/)
-    data = { labels: one ? [{ file: one[2], symbol: one[1], word: 'helps', sentence: `Helps with ${one[1]}.` }]
-      : syms.map((m) => ({ file: m[1], symbol: m[2], word: 'does', sentence: `Does the ${m[2]} work.` })) }
+  case 'notes': {
+    const files = prompt.split(/^File /m).slice(1)
+    if (!schemaText.includes('"skipped"')) {
+      data = { notes: [{ title: 'Does one thing', text: 'It has no other effect.', evidence: quote(files[0]), unsure: false }] }
+      break
+    }
+    // The first change is obvious when there are more, the second is explained with proof, the others are a guess.
+    const answer = files.map((f) => ({ file: f.split(':\n')[0], blocks: f.split(/^\[(?=B\d+\])/m).slice(1).map((b) => ({ id: b.split(']')[0], code: b })) }))
+    data = {
+      notes: answer.flatMap(({ file, blocks }) => {
+        const [first, ...rest] = blocks.length > 1 ? blocks.slice(1) : blocks
+        return [{ file, blocks: [first.id], title: 'Tries a failed charge again', text: 'A 502 used to fail the order. Now it is tried up to three times.\n\nExample: the provider restarts, and the second try goes through.', evidence: quote(first.code), unsure: false },
+          ...(rest.length ? [{ file, blocks: rest.map((b) => b.id), title: 'Gives up after the last try', text: 'The buyer sees the error.', evidence: 'not in the code', unsure: false }] : [])]
+      }),
+      skipped: answer.filter((a) => a.blocks.length > 1).map((a) => ({ file: a.file, blocks: [a.blocks[0].id] })),
+    }
     break
   }
-  case 'flow':
-    data = { steps: [
-      { text: 'Checkout totals the cart and charges', file: 'src/checkout/checkout.ts', symbol: 'submitCheckout' },
-      { text: 'Charge retries on gateway errors', file: 'src/billing/charge.ts', symbol: 'chargeCard' },
-      { text: 'Stripe is called with an idempotency key', file: 'src/billing/stripe.ts', symbol: 'createStripeCharge' },
-      { text: 'A refund is issued on failure', file: 'src/billing/stripe.ts', symbol: 'refundCharge' },
-    ] }
+  case 'scope':
+    data = { files: [...prompt.matchAll(/^File (\S+) \(/gm)].map((m) => ({ path: m[1], asked: !/types\/payment/.test(m[1]),
+      reason: /types\/payment/.test(m[1]) ? 'Adds a field to the payment type; no prompt asked for that.' : 'P1: the retry it asked for.' })) }
+    break
+  case 'why':
+    text = 'This file holds the wait between two tries. Without it, a charge would be tried again at once.'
     break
   // Asked to fix something it changes a file, asked for a page it draws one, otherwise it just talks.
   case 'discuss': {

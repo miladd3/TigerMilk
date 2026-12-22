@@ -119,7 +119,7 @@ const onLimitHelpId = `${id}-on-limit-help`
           <input v-model.number="maxRetries" class="config-form-input" type="number" min="0" max="20" step="1" inputmode="numeric" />
         </label>
       </div>
-      <p class="config-form-help">Background runs stop at the reserve, so hover labels and Ask still work. Limit pauses don't count as retries.</p>
+      <p class="config-form-help">Background runs stop at the reserve, so Ask and explanations still work. Limit pauses don't count as retries.</p>
       <div class="config-form-grid">
         <label class="config-form-field">
           <span class="config-form-label">On limit</span>

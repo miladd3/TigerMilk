@@ -2,7 +2,7 @@
 // Writes the fixture paths to e2e/.fixture.json for the tests.
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ROOT, addOrigin, git, makeRepo, makeShop, tmp } from '../test/helpers.ts'
+import { ROOT, addOrigin, git, makeRepo, makeShop, tmp, writeSession } from '../test/helpers.ts'
 import { startFakeGitHub } from '../test/fakes/fake-github.ts'
 
 const dataDir = tmp('factory-e2e-')
@@ -32,6 +32,8 @@ const fixture: Record<string, unknown> = { dataDir }
 const repos: Record<string, string> = {}
 for (const project of ['desktop', 'mobile']) {
   const shop = makeShop(join(dataDir, `shop-${project}`))
+  writeSession(join(dataDir, 'claude'), shop, 'factory/retry-charges', 'Retry a charge when the payment provider is down',
+    ['src/billing/charge.ts', 'src/billing/retry.ts', 'src/billing/stripe.ts', 'src/types/payment.ts', 'src/billing/__tests__/charge.test.ts', 'src/billing/__tests__/retry.test.ts'])
   const pipe = makeRepo({ 'factory.yaml': PIPELINE_YAML, 'preview.mjs': PREVIEW_APP, 'src/billing/charge.ts': 'export function charge() {\n  return 1\n}\n' }, join(dataDir, `pipe-${project}`))
   const bare = addOrigin(pipe)
   git(pipe, 'push', '-q', 'origin', 'main')
@@ -55,6 +57,11 @@ Object.assign(process.env, {
   FACTORY_CLAUDE_BIN: join(ROOT, 'test/fakes/fake-claude.ts'),
   FACTORY_CODEX_BIN: join(ROOT, 'test/fakes/fake-codex.ts'),
   FAKE_AGENT_DIR: join(dataDir, 'agent'),
+  // No session logs of the machine's own agents in the tests.
+  CLAUDE_CONFIG_DIR: join(dataDir, 'claude'),
+  CODEX_HOME: join(dataDir, 'codex'),
+  COPILOT_HOME: join(dataDir, 'copilot'),
+  FACTORY_VSCODE_USER: join(dataDir, 'vscode'),
   FACTORY_GITHUB_API: gh.url,
   GITHUB_TOKEN: 'e2e-token',
   FACTORY_RETRY_BASE_MS: '100',

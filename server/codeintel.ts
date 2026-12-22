@@ -135,14 +135,7 @@ function grammarFor(file: string): Grammar | undefined {
   return grammars.get(lang)
 }
 
-/** Definitions, plus calls made at the file's top level (tests, scripts, `if __name__ == "__main__"`). */
-export interface FileIntel {
-  defs: Def[]
-  /** Undefined when only the regex fallback ran. */
-  topCalls?: Set<string>
-}
-
-function treeSitterFile(g: Grammar, file: string, content: string): FileIntel {
+function treeSitterFile(g: Grammar, file: string, content: string): Def[] {
   const tree = g.parser.parse(content)
   try {
     // One node can match several patterns (a method is also a function): keep the earliest pattern.
@@ -169,17 +162,15 @@ function treeSitterFile(g: Grammar, file: string, content: string): FileIntel {
       })
     }
     const defs = [...byNode.values()].sort((a, b) => a.start - b.start || b.end - a.end)
-    const topCalls = new Set<string>()
-    // Each call belongs to the innermost definition around it, or to the file's top level.
+    // Each call belongs to the innermost definition around it.
     for (const c of g.calls.captures(tree.rootNode)) {
       const at = c.node.startIndex
       const name = c.name === 'callee.macro' ? `${c.node.text}!` : c.node.text
       let inner: (typeof defs)[number] | undefined
       for (const d of defs) if (d.start <= at && at < d.end && (!inner || d.end - d.start < inner.end - inner.start)) inner = d
-      if (inner) inner.def.calls!.add(name)
-      else topCalls.add(name)
+      inner?.def.calls!.add(name)
     }
-    return { defs: defs.map((d) => d.def), topCalls }
+    return defs.map((d) => d.def)
   } finally {
     tree.delete()
   }
@@ -279,7 +270,7 @@ export function regexDefs(file: string, content: string, lang = languageOf(file)
 
 // ---------------------------------------------------------------- public API
 
-export function extractFile(file: string, content: string): FileIntel {
+export function extractDefs(file: string, content: string): Def[] {
   const g = grammarFor(file)
   if (g) {
     try {
@@ -288,11 +279,7 @@ export function extractFile(file: string, content: string): FileIntel {
       console.warn(`[codeintel] parse failed for ${file}, using regex:`, (e as Error).message)
     }
   }
-  return { defs: regexDefs(file, content) }
-}
-
-export function extractDefs(file: string, content: string): Def[] {
-  return extractFile(file, content).defs
+  return regexDefs(file, content)
 }
 
 export function sliceLines(content: string, start: number, end: number): string {
@@ -308,13 +295,10 @@ export function mentions(body: string, name: string): boolean {
 export class SymbolIndex {
   byName = new Map<string, Def[]>()
   files = new Map<string, string>()
-  topCalls = new Map<string, Set<string>>()
 
   add(file: string, content: string) {
     this.files.set(file, content)
-    const intel = extractFile(file, content)
-    if (intel.topCalls) this.topCalls.set(file, intel.topCalls)
-    for (const d of intel.defs) {
+    for (const d of extractDefs(file, content)) {
       const list = this.byName.get(d.name) ?? []
       list.push(d)
       this.byName.set(d.name, list)
@@ -329,27 +313,6 @@ export class SymbolIndex {
 
   body(d: Def): string {
     return sliceLines(this.files.get(d.file) ?? '', d.startLine, d.endLine)
-  }
-
-  /** Does `a` call `name`? Uses parsed calls when available, else a word match in the body. */
-  calls(a: Def, name: string): boolean {
-    if (a.calls) {
-      if (a.calls.has(name)) return true
-      // A class "calls" what its methods call; a container's range includes its members.
-      for (const defs of this.byName.values())
-        for (const d of defs)
-          if (d !== a && d.file === a.file && d.startLine >= a.startLine && d.endLine <= a.endLine && d.calls?.has(name)) return true
-      return false
-    }
-    return mentions(this.body(a), name)
-  }
-
-  /** Does the top level of `file` call `name`? (Word match when only the regex fallback ran.) */
-  fileCalls(file: string, name: string): boolean {
-    const top = this.topCalls.get(file)
-    if (top) return top.has(name)
-    const content = this.files.get(file)
-    return content !== undefined && mentions(content, name)
   }
 
   /** Definitions that call `name` (approximate callers). */

@@ -2,52 +2,54 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useReview, useFileView } from '@/composables/useReview'
-import { useHover } from '@/composables/useHover'
 import { useAsk } from '@/composables/useAsk'
-import { useFlows } from '@/composables/useFlows'
+import { useExplain, type ExplainKind } from '@/composables/useExplain'
 import { useComments, type FixTarget } from '@/composables/useComments'
 import { getJson } from '@/lib/http'
 import ReviewHeader from '@/components/ReviewHeader.vue'
 import FileList from '@/components/FileList.vue'
 import FileHeader from '@/components/FileHeader.vue'
-import FlowPanel from '@/components/FlowPanel.vue'
 import AskPanel from '@/components/AskPanel.vue'
 import CodeView from '@/components/CodeView.vue'
-import TabBar from '@/components/TabBar.vue'
-import type { Decision, FlowStep, ReviewComment, TaskDetail } from '@shared/types'
+import AgentPrompts from '@/components/AgentPrompts.vue'
+import FileWhy from '@/components/FileWhy.vue'
+import type { AskTarget, Decision, ReviewComment, TaskDetail } from '@shared/types'
 
 const route = useRoute()
 const router = useRouter()
-const { review, error, loading, important, boring, required, reviewedCount, canApprove, waitingForAi, open, update, decide, retryAi } = useReview()
+const { review, error, loading, important, boring, required, reviewedCount, canApprove, checking, waitingForAi, open, update, decide, retryAi, learn } = useReview()
 const key = () => review.value?.key
 const fileView = useFileView(key)
-const hover = useHover(key)
 const ask = useAsk(key)
-const flows = useFlows(key)
+const explain = useExplain(key, learn)
 const fixes = useComments(key)
-/** Asking for a fix: where it points (a line, or a name). */
+/** Asking for a fix: where it points (a line, a change, or what an Ask thread is about). */
 const fix = ref<FixTarget | null>(null)
 const previewable = ref(false)
 
 const codeView = ref<InstanceType<typeof CodeView>>()
 const selectedPath = computed(() => (route.query.file as string | undefined) ?? important.value[0]?.path ?? review.value?.files[0]?.path)
 const selected = computed(() => review.value?.files.find((f) => f.path === selectedPath.value))
+/** The file whose code is on screen: the selected one, once its code has loaded. */
+const shownFile = computed(() => review.value?.files.find((f) => f.path === fileView.view.value?.path))
 let pendingLine: number | null = null
 
-// The name being asked about stays highlighted in the code it came from.
+/** What the review's AI passes are still writing about the open file. Notes are only written for important files. */
+const writing = computed(() => {
+  const overview = review.value?.aiStatus === 'pending'
+  return { why: overview, notes: overview || (review.value?.notesStatus === 'pending' && selected.value?.class === 'important') }
+})
+const byKind = <T>(get: (kind: ExplainKind, path: string) => T) => computed(() => {
+  const path = selected.value?.path ?? ''
+  return { why: get('why', path), notes: get('notes', path) }
+})
+const explaining = byKind(explain.isBusy)
+const explainError = byKind(explain.errorOf)
+
 // Phone layout: the sidebar is a drawer and Ask is a bottom sheet.
 const drawerOpen = ref(false)
 const notesOpen = ref(false)
 const sheetOpen = computed(() => !!ask.active.value || !!fix.value || notesOpen.value)
-
-// The label is shown in the Ask header, so touch screens (no hover) still get it.
-const activeLabel = ref<{ word: string; sentence: string } | null>(null)
-watch(() => ask.active.value, async (a) => {
-  activeLabel.value = null
-  if (!a) return
-  const info = await hover.get(a.file, a.symbol, true).catch(() => null)
-  if (ask.active.value === a) activeLabel.value = info?.label ?? null
-})
 
 function closeAsk() {
   ask.active.value = null
@@ -59,12 +61,22 @@ function dismissSheet() {
   notesOpen.value = false
 }
 
-function fixLine(line: number) {
-  const f = fileView.view.value
-  if (f) fix.value = { file: f.path, line, source: 'line' }
+function askChange(blocks: string[], title: string) {
+  fix.value = null
+  ask.focus({ file: fileView.view.value!.path, symbol: title, blocks })
 }
-function fixSymbol(symbol: string, source: FixTarget['source'] = 'symbol', file = fileView.view.value?.path) {
-  if (file) fix.value = { file, symbol, source }
+function askFile(file: string) {
+  fix.value = null
+  ask.focus({ file, symbol: '' })
+}
+function fixLine(line: number, title?: string) {
+  fix.value = { file: fileView.view.value!.path, line, symbol: title, source: 'line' }
+}
+/** From an Ask thread. The first line of its change is known while its file is open. */
+function fixFrom(about: AskTarget) {
+  const f = fileView.view.value
+  const block = f?.path === about.file ? f.blocks.find((b) => b.id === about.blocks?.[0]) : undefined
+  fix.value = { file: about.file, line: block && Math.min(block.startLine, f!.content.split('\n').length), symbol: about.symbol || undefined, source: 'ask' }
 }
 async function addFix(text: string) {
   if (fix.value && (await fixes.add(fix.value, text))) fix.value = null
@@ -76,18 +88,6 @@ function gotoFix(c: ReviewComment) {
   select(c.file, c.line)
 }
 const currentLineNotes = computed(() => fixes.lineNotes(fileView.view.value?.path))
-
-const activeSymbol = computed(() =>
-  ask.active.value && ask.active.value.file === fileView.view.value?.path ? ask.active.value.symbol : null)
-
-const tab = computed({
-  get: () => (route.query.tab === 'flow' ? 'flow' : 'files'),
-  set: (t: string) => router.replace({ query: { ...route.query, tab: t === 'files' ? undefined : t } }),
-})
-const tabs = computed(() => [
-  { id: 'files', label: 'Files', count: review.value?.files.length },
-  { id: 'flow', label: 'Flow', count: flows.flows.value.length },
-])
 
 function select(path: string, line?: number) {
   drawerOpen.value = false
@@ -103,8 +103,6 @@ watch(() => fileView.view.value, async () => {
   codeView.value?.revealLine(pendingLine)
   pendingLine = null
 })
-// Labels arrive in the background: drop cached "no label" hovers when the pass finishes.
-watch(() => review.value?.labelsStatus, (s) => s === 'done' && hover.clear())
 
 onMounted(async () => {
   const q = route.query as Record<string, string>
@@ -112,7 +110,6 @@ onMounted(async () => {
   if (review.value) {
     if (selectedPath.value) fileView.load(selectedPath.value)
     ask.load()
-    flows.load()
     fixes.load()
     if (review.value.taskId) {
       getJson<TaskDetail>(`/tasks/${review.value.taskId}`).then((t) => (previewable.value = t.previewable)).catch(() => {})
@@ -132,10 +129,6 @@ async function onDecide(decision: Decision, comment?: string) {
   } catch (e) {
     decideError.value = (e as Error).message
   }
-}
-
-function gotoStep(s: FlowStep) {
-  if (s.exists) select(s.file, s.line)
 }
 
 function toggleClass() {
@@ -167,6 +160,8 @@ function toggleClass() {
         @retry="retryAi"
       />
 
+      <AgentPrompts v-if="review.prompts.length" :review="review" @select="select" />
+
       <div class="review-view-mobilebar">
         <button class="review-view-mobilebar-files" type="button" @click="drawerOpen = true">
           <span class="review-view-mobilebar-icon" aria-hidden="true">☰</span>
@@ -189,31 +184,36 @@ function toggleClass() {
           @click="drawerOpen ? (drawerOpen = false) : dismissSheet()"
         />
         <aside class="review-view-sidebar">
-          <TabBar v-model="tab" class="review-view-tabs" :tabs="tabs" />
           <FileList
-            v-if="tab === 'files'"
             :important="important"
             :boring="boring"
             :boring-summary="review.overview?.boringSummary"
+            :checking="checking"
             :active-path="selectedPath"
             @select="select"
-          />
-          <FlowPanel
-            v-else
-            :flows="flows.flows.value"
-            :tracing="flows.tracing.value"
-            :error="flows.error.value"
-            @trace="flows.trace"
-            @goto="gotoStep"
           />
         </aside>
 
         <main class="review-view-main">
+          <!-- The key gives each file its own checkbox: a shared one stays ticked for the next file until the server answers. -->
           <FileHeader
             v-if="selected"
+            :key="selected.path"
             :file="selected"
             @toggle-class="toggleClass"
             @toggle-reviewed="update({ path: selected.path, reviewed: !selected.reviewed })"
+          />
+          <FileWhy
+            v-if="selected"
+            :file="selected"
+            :pending="writing"
+            :busy="explaining"
+            :error="explainError"
+            :prompts="review.prompts"
+            :prompt-source="review.promptSource"
+            @explain="(kind) => explain.explain(kind, selected!.path)"
+            @reveal="(line) => codeView?.revealLine(line)"
+            @ask="askFile(selected.path)"
           />
           <div v-else-if="selectedPath" class="review-view-unchanged">
             <code>{{ selectedPath }}</code> isn't changed by this branch. It's shown for context.
@@ -225,12 +225,14 @@ function toggleClass() {
             ref="codeView"
             class="review-view-code"
             :file="fileView.view.value"
-            :resolve-hover="(s, g) => hover.get(fileView.view.value!.path, s, g)"
-            :active-symbol="activeSymbol"
+            :notes="shownFile?.notes"
+            :pending="writing.notes"
+            :file-ask="shownFile?.ask"
+            :prompts="review.prompts"
+            :prompt-source="review.promptSource"
             :line-notes="currentLineNotes"
-            @ask="(s) => { fix = null; ask.focus(fileView.view.value!.path, s) }"
-            @fix="(s) => fixSymbol(s)"
-            @line="fixLine"
+            @ask="askChange"
+            @fix="fixLine"
           />
         </main>
 
@@ -243,7 +245,7 @@ function toggleClass() {
           :pending-question="ask.pendingQuestion.value"
           :send-error="ask.sendError.value"
           :focus-request="ask.focusRequest.value"
-          :label="activeLabel"
+          :open-file="selectedPath"
           :fix="fix"
           :comments="fixes.comments.value"
           :fix-saving="fixes.saving.value"
@@ -256,7 +258,7 @@ function toggleClass() {
           @add-fix="addFix"
           @remove-fix="fixes.remove"
           @goto-fix="gotoFix"
-          @fix-from="(file, symbol) => fixSymbol(symbol, 'ask', file)"
+          @fix-from="fixFrom"
           @close-fix="fix = null; if (!ask.active.value && !notesOpen) dismissSheet()"
           @send-fixes="onDecide('changes_requested')"
         />
@@ -283,7 +285,6 @@ function toggleClass() {
   border-right: 1px solid var(--color-border);
   overflow-y: auto;
 }
-.review-view-tabs { margin: 0 var(--space-1); }
 .review-view-main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .review-view-code { flex: 1; }
 .review-view-unchanged {
@@ -335,6 +336,7 @@ function toggleClass() {
   .review-view-mobilebar { position: sticky; top: 0; z-index: 1; }
   .review-view-body { display: block; }
   .review-view-code { height: auto; }
+  .review-view-code :deep(.code-view-editor),
   .review-view-code :deep(.cm-editor) { height: auto; }
 
   .review-view-sidebar {

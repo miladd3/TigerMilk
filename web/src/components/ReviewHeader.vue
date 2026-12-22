@@ -14,9 +14,15 @@ const commentInput = ref<HTMLTextAreaElement>()
 const title = computed(() => props.review.commits.at(-1)?.subject ?? props.review.ref.head)
 const aiState = computed(() => {
   const r = props.review
-  if (r.aiStatus === 'error' || r.labelsStatus === 'error') return 'error'
-  if (r.aiStatus === 'pending' || r.labelsStatus === 'pending') return 'pending'
-  return 'done'
+  if (r.aiStatus === 'error') return 'error'
+  return r.aiStatus === 'pending' ? 'pending' : 'done'
+})
+/** A later pass failed: the summary is there, but not everything else. */
+const failed = computed(() => {
+  const r = props.review
+  if (r.aiStatus !== 'done') return null
+  if (r.notesStatus === 'error') return 'The explanations of the changes failed.'
+  return r.scopeStatus === 'error' ? 'The check against what you asked for failed.' : null
 })
 const meta = computed(() => {
   const r = props.review
@@ -61,6 +67,7 @@ function sendChanges() {
       </p>
       <div class="review-header-links">
         <button v-if="review.overview" class="review-header-link" type="button" @click="expanded = !expanded">{{ expanded ? 'Less' : 'More' }}</button>
+        <span v-if="failed" class="review-header-failed">{{ failed }} <button class="review-header-link" type="button" @click="emit('retry')">Try again</button></span>
         <RouterLink v-if="review.taskId" class="review-header-link" :to="`/tasks/${review.taskId}`">Task #{{ review.taskId }}</RouterLink>
         <RouterLink v-if="review.discussionId" class="review-header-link" :to="`/discussions/${review.discussionId}`">Discussion</RouterLink>
         <a v-if="review.pr" class="review-header-link" :href="review.pr.url" target="_blank" rel="noopener">PR #{{ review.pr.number }} on GitHub</a>
@@ -84,6 +91,13 @@ function sendChanges() {
       >Approve</BaseButton>
     </div>
 
+    <div
+      v-if="review.aiStatus === 'pending'"
+      class="review-header-busy"
+      role="progressbar"
+      aria-label="Finding the important files"
+    />
+
     <p v-if="error" class="review-header-error">{{ error }}</p>
 
     <form v-if="changesOpen" class="review-header-changes" @submit.prevent="sendChanges">
@@ -101,6 +115,7 @@ function sendChanges() {
 
 <style scoped>
 .review-header {
+  position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
@@ -144,7 +159,7 @@ function sendChanges() {
 .review-header-meta::after { content: '. '; }
 .review-header-ai { animation: pulse 1.4s ease-in-out infinite; }
 .review-header-ai--error { color: var(--color-important); animation: none; }
-@keyframes pulse { 50% { opacity: 0.45; } }
+.review-header-failed { font-size: var(--text-sm); color: var(--color-important); }
 .review-header-links { display: flex; gap: var(--space-3); flex-wrap: wrap; }
 .review-header-link {
   padding: 0;
@@ -187,6 +202,28 @@ function sendChanges() {
   &:focus { outline: none; border-color: var(--color-important); box-shadow: inset 0 0 0 1px var(--color-important); }
 }
 .review-header-changes-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+
+/* Runs along the header's bottom edge while the AI decides which files are important. */
+.review-header-busy {
+  position: absolute;
+  inset: auto 0 -1px 0;
+  height: 3px;
+  overflow: hidden;
+  background: var(--color-select-soft);
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 35%;
+    background: var(--color-select);
+    animation: review-header-busy 1.3s ease-in-out infinite;
+  }
+}
+@keyframes review-header-busy {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(290%); }
+}
 
 @media (max-width: 760px), (pointer: coarse) {
   .review-header-home { width: 36px; height: 36px; }

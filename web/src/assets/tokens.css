@@ -26,12 +26,10 @@
   /* Actions (Approve) are ink. */
   --color-accent: #15171b;
   --color-accent-text: #ffffff;
-  /* "You are here": active file, active tab, hover card, focus. Swap this one value to retheme. */
+  /* "You are here": active file, active tab, change card, focus. Swap this one value to retheme. */
   --color-select: #2b3fcf;
   --color-select-text: #ffffff;
   --color-select-soft: #eceffd;
-  /* A thin rule on a --color-select surface (the hover card). */
-  --color-select-divider: rgb(255 255 255 / 0.25);
   --color-focus: var(--color-select);
 
   --color-important: #c4352a;
@@ -73,7 +71,6 @@
     --color-select: #4057e6;
     --color-select-text: #ffffff;
     --color-select-soft: #1d2340;
-    --color-select-divider: rgb(255 255 255 / 0.25);
     --color-focus: #8b9cff;
 
     --color-important: #ff7a6b;

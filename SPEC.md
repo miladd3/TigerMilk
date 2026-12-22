@@ -31,7 +31,6 @@ Everything else is done by AI.
 - No custom agent loop. We drive the official CLIs.
 - No multiple users. One person, one instance, their own subscription (see §3, §8.3).
 - No enterprise features (SSO, audit export, compliance).
-- No real runtime tracing. Runtime flow is explained by AI and checked against the code (see §6.4).
 
 ## 3. Users
 
@@ -82,7 +81,7 @@ flowchart LR
 - The **server** holds the board and state (SQLite).
 - The **queue** starts agent runs, puts interactive requests first, and pauses and resumes runs when the plan limit is hit (§8.2).
 - **Agents** are the official `claude` and `codex` programs, logged in once on the server. Each task gets its own **git worktree**, so tasks don't collide.
-- **Code intel** parses the code (tree-sitter, language servers). It powers hover, "go to", call graphs and citation checks.
+- **Code intel** parses the code (tree-sitter, language servers). It gives Ask the code around a change, call graphs and citation checks.
 - **GitHub** is where branches and PRs go when work is approved.
 
 ---
@@ -161,7 +160,7 @@ Example touch map:
 
 ## 6. The review UI (the main feature)
 
-This is what makes the product different. Research found no product that offers hover explanations of AI changes, or runtime flow tied to a PR (see §12).
+This is what makes the product different. Research found no product that explains each change of an AI and checks it against what you asked (see §12).
 
 ### 6.1 Layout
 
@@ -173,78 +172,57 @@ This is what makes the product different. Research found no product that offers 
 │ ● charge.ts      │                                                     │
 │ ● webhook.ts     │  export async function chargeCard(...) {            │
 │                  │        ┌────────────────┐                           │
-│ BORING (5)  ▸    │        │ "pays"         │  ← hover: one-word label  │
-│  + 3 DTOs        │        │ Ask about this │                           │
+│ BORING (5)  ▸    │  ■     │ Tries again on │  ← the card of a change   │
+│  + 3 DTOs        │        │ a 502. Ask Fix │                           │
 │  + 2 test files  │        └────────────────┘                           │
 │                  │    ...                                              │
-│ RUNTIME FLOW     │                                                     │
-│ "When checkout   │  ┌─ Ask: chargeCard ──────────────────────────┐     │
-│  is submitted…"  │  │ Q: why 3 retries and not 5?                │     │
-│  1 checkout.ts ✓ │  │ A: spec says max 3 (acceptance #2) …       │     │
-│  2 charge.ts   ✓ │  └────────────────────────────────────────────┘     │
-│  3 stripe.ts   ⚠ │                                                     │
+│                  │                                                     │
+│                  │  ┌─ Ask: Tries again on a 502 ────────────────┐     │
+│                  │  │ Q: why 3 retries and not 5?                │     │
+│                  │  │ A: spec says max 3 (acceptance #2) …       │     │
+│                  │  └────────────────────────────────────────────┘     │
 └──────────────────┴────────────────────────────────────────────────────┘
 ```
 
 ### 6.2 Important vs boring
 
 - **Important** files are shown in full and **must** be reviewed before approval.
+- Files that `.gitattributes` on the base branch marks `linguist-generated` are boring, unless a rule says important, and are not sent to the AI.
 - **Boring** files are collapsed into one-line summaries ("added 3 DTOs, updated 2 tests"). You can expand them, but you don't have to read them to approve.
 
-### 6.3 Hover labels and Ask
+### 6.3 Why it changed, and what was asked
 
-**Hover** over any symbol to see:
+**Why this file changed** is above the code: 2 to 4 sentences for someone who doesn't know the code. A new important file also lists its 1 to 5 key behaviors there.
 
-- a **one-word label** (e.g. `pays`, `validates`, `retries`)
-- one plain sentence on what it does
-- whether this change added, changed or only used it
+**The card of a change.** A change is one unbroken run of added or removed lines. Point at it, tap it, or use the mark beside it:
 
-**Ask** by clicking a symbol. A small chat opens, pinned to that symbol.
+- a title and a short reason: the purpose, not what the code does line by line
+- the line of code that shows it. Factory looks for that line in the change; if it isn't there, or the AI wasn't sure, the note says **Likely**
+- **Ask about this change** and **Fix this…**
 
-- Context sent to the agent: the symbol's code, its callers and callees, and the task spec.
+Notes are written for the important files. Any other file has a button to explain it. Obvious changes (imports, formatting) get no card.
+
+**What you asked.** The review lists what the human asked and which changes each ask wrote. No AI is used to match them:
+
+- A task: its text and what you typed since, matched to the commits Factory made after each run.
+- Anything else: the session logs of Claude Code, Codex and Copilot on the machine Factory runs on, matched line by line. A discussion counts with your messages.
+
+Then one AI call checks each file against the asks (and the task's spec). Files that do something nobody asked for, or that no agent wrote, are marked **not asked** and listed first.
+
+### 6.4 Ask
+
+**Ask** opens a small chat on a change or a file.
+
+- Context sent to the agent: the change, what the page said about it, the function around it with its callers and callees, and the intent.
 - Answers are **saved as review notes**, so you can find past Q&A later instead of asking again.
-
-Where labels come from:
 
 ```mermaid
 flowchart LR
-    W[🤖 Writing agent] -- "labels for symbols it touched<br/>(it already knows why — cheap)" --> L[(Label cache)]
-    H[👤 Hover on unlabeled symbol] --> O[🤖 On-demand label]
-    O --> L
-    L --> UI[Hover popup]
+    P[What was asked] --> O[🤖 Overview: important files, why each changed]
+    O --> N[🤖 Notes on the changes of important files]
+    N --> C[Quoted lines are looked up in the code]
+    N --> S[🤖 Each file against what was asked]
 ```
-
-> **MVP note:** in the MVP the code isn't written by our agent, so a **separate pass** over the diff makes the labels. Once the pipeline exists, the writing agent does it.
-
-### 6.4 Runtime flow
-
-Answers questions like "what happens when a user submits checkout?" as a short numbered path through the code.
-
-Rules:
-
-1. Every step **must cite** `file` + `symbol`.
-2. The server **checks every citation** with code intel. A step is ✓ if the symbol exists and is reachable from the previous step, and ⚠ if not.
-3. Verified steps are clickable and jump to the code.
-4. Plain words, one line per step. No filler.
-
-```mermaid
-sequenceDiagram
-    participant U as 👤 Reviewer
-    participant S as Server
-    participant A as 🤖 Agent
-    participant C as Code intel
-
-    U->>S: "What runs on checkout submit?"
-    S->>A: question + spec + relevant code
-    A-->>S: steps [{text, file, symbol}]
-    loop each step
-        S->>C: does symbol exist? is it called by previous step?
-        C-->>S: ✓ / ⚠
-    end
-    S-->>U: numbered flow, ✓ clickable, ⚠ flagged
-```
-
----
 
 ### 6.5 Discussions
 
@@ -276,7 +254,7 @@ spec:
 
 limits:
   max_parallel_runs: 2
-  reserve_for_review: 85%  # background runs stop here; the rest is for hover/ask/flow
+  reserve_for_review: 85%  # background runs stop here; the rest is for questions
   on_limit: wait           # wait | switch_agent | api_key
   api_key_monthly_cap: 20  # USD, only used when on_limit: api_key
   max_retries: 3           # for real errors; limit pauses don't count
@@ -337,7 +315,7 @@ Every prompt is a Markdown file in [`server/prompts`](server/prompts/README.md).
 ```yaml
 agents:
   spec: { use: claude, model: opus }   # or just: spec: claude
-  fast_model: haiku                    # labels and overview on the review page
+  fast_model: haiku                    # the explanations on the review page
 
 steps:                                 # run after the code is written
   - name: security-check
@@ -389,7 +367,7 @@ stateDiagram-v2
     Running --> Failed: real error, after N retries
 ```
 
-**Keeping the review UI usable:** hover labels, Ask and runtime flow are short and the user is waiting for them, so they always go **before** background runs in the queue. Background runs stop at `reserve_for_review` (e.g. 85% of the plan window), leaving the rest for interactive use. The usage % comes from the CLI when it reports it; otherwise the server estimates it from tokens used in the current window.
+**Keeping the review UI usable:** Ask and explanations you ask for are short and the user is waiting for them, so they always go **before** background runs in the queue. Background runs stop at `reserve_for_review` (e.g. 85% of the plan window), leaving the rest for interactive use. The usage % comes from the CLI when it reports it; otherwise the server estimates it from tokens used in the current window.
 
 **What to do at the limit** (`on_limit` in `factory.yaml`):
 
@@ -425,10 +403,9 @@ erDiagram
     TASK ||--o{ RUN : has
     TASK ||--o{ APPROVAL : needs
     RUN ||--o{ CHANGED_FILE : produces
-    CHANGED_FILE ||--o{ SYMBOL_LABEL : has
-    SYMBOL_LABEL ||--o{ ASK_THREAD : has
-    TASK ||--o{ FLOW : has
-    FLOW ||--o{ FLOW_STEP : has
+    TASK ||--o{ TASK_COMMIT : has
+    CHANGED_FILE ||--o{ NOTE : has
+    CHANGED_FILE ||--o{ ASK_THREAD : has
 
     TASK {
         int id
@@ -453,22 +430,21 @@ erDiagram
         text class_source
         text summary
     }
-    SYMBOL_LABEL {
-        text symbol
-        text word
-        text sentence
-        text change
-        text source
+    TASK_COMMIT {
+        text sha
+        text agent
+        datetime at
+    }
+    NOTE {
+        json blocks
+        text title
+        text text
+        text evidence
+        bool unsure
     }
     ASK_THREAD {
+        json blocks
         json messages
-    }
-    FLOW_STEP {
-        int n
-        text text
-        text file
-        text symbol
-        bool verified
     }
     APPROVAL {
         text gate
@@ -502,7 +478,7 @@ erDiagram
 
 ```mermaid
 flowchart LR
-    M1["<b>M1 · Review UI (MVP)</b><br/>point at any branch/PR<br/>hover · ask · flow · important/boring"]
+    M1["<b>M1 · Review UI (MVP)</b><br/>point at any branch/PR<br/>why · what you asked · ask · important/boring"]
     M2["<b>M2 · Agents</b><br/>claude/codex runner<br/>worktrees · usage limiter"]
     M3["<b>M3 · Pipeline</b><br/>board · spec + touch map<br/>gates · factory.yaml"]
     M4["<b>M4 · Team + sync (later)</b><br/>accounts · GitHub Issues / Linear<br/>per-user logins only"]
@@ -516,9 +492,9 @@ Proves the main idea on code that already exists (written by a human, Claude Cod
 - [ ] Open a repo + branch (or GitHub PR) and compute the diff
 - [ ] Classify files from `factory.yaml` `importance` rules, with AI flags
 - [ ] Important files in full, boring files collapsed with summaries
-- [ ] Hover: one-word label + sentence (a separate pass over the diff, cached)
-- [ ] Ask: inline thread per symbol, saved as notes
-- [ ] Runtime flow: AI steps with verified file + symbol citations
+- [ ] Why each file and each change was made, checked against the code
+- [ ] What was asked, matched to the changes; files nobody asked for are marked
+- [ ] Ask: a thread per change or file, saved as notes
 - [ ] TS/JS, Python, Rust
 - [ ] Runs in Docker, single user on their own login
 
@@ -526,7 +502,7 @@ Proves the main idea on code that already exists (written by a human, Claude Cod
 
 ### M2 — Agents
 
-Runner for `claude` and `codex`, worktrees, queue, usage meter, pause and resume at the plan limit (§8.2), labels written by the writing agent.
+Runner for `claude` and `codex`, worktrees, queue, usage meter, pause and resume at the plan limit (§8.2).
 
 ### M3 — Pipeline
 
@@ -557,7 +533,7 @@ Only after the single-user product works. Accounts and roles, who-approved histo
 | CodeRabbit                 | AI PR review                        | ❌        | n/a              | walkthroughs, diagrams, "Change Stack" |
 | Linear agents              | Assign issue to an agent            | ❌        | varies           | —                              |
 
-**Gap we target:** nobody combines (a) a factory you host at home on your own subscription with (b) a review UI built for *understanding*: hover labels, ask-per-symbol, checked runtime flow, important/boring split.
+**Gap we target:** nobody combines (a) a factory you host at home on your own subscription with (b) a review UI built for *understanding*: a reason on every change, a check against what you asked, ask-per-change, important/boring split.
 
 ---
 
@@ -567,9 +543,9 @@ Only after the single-user product works. Accounts and roles, who-approved histo
 | ------------------------------------------------- | ------------------------------------------------------- |
 | Claude plan used by others → account blocked      | Single-user only; teams later with own logins/API keys  |
 | Automation hits the plan limit often              | Pause, resume same session at reset; review goes first  |
-| AI flow explanations can be wrong                 | Citation checks; ⚠ on unverified steps                  |
+| AI explanations can be wrong                      | Quoted lines are looked up in the code; else "Likely"   |
 | Provider policies change                          | Only use official binaries; keep an API-key backend      |
-| Labels go stale after new commits                 | Cache key = symbol + content hash; recompute on change  |
+| Notes go stale after new commits                  | Cache key = file + hash of its changes; redone on change |
 | Language server setup in Docker (3 languages)     | Ship LSPs in the image; fall back to tree-sitter only   |
 | T3 Code may grow into this space                  | Stay focused on the comprehension UI; that's the moat   |
 | Product name                                      | Open                                                    |

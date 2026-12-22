@@ -4,7 +4,6 @@ import { tmp } from '../helpers.ts'
 
 process.env.FACTORY_DATA_DIR = tmp('factory-unit-')
 const { initCodeIntel, extractDefs, regexDefs, SymbolIndex } = await import('../../server/codeintel.ts')
-const { verifySteps } = await import('../../server/review.ts')
 
 before(() => initCodeIntel())
 
@@ -73,42 +72,10 @@ test('regex fallback still finds definitions', () => {
   assert.ok(defs.every((d) => d.calls === undefined))
 })
 
-test('flow steps are verified against the code (SPEC §6.4)', () => {
+test('the index finds who calls a function, and what it calls', () => {
   const index = new SymbolIndex()
-  index.add('src/checkout.ts', `import { charge } from './charge'
-export function submit() {
-  return charge(1)
-}
-`)
-  index.add('src/charge.ts', `export function charge(n: number) {
-  return gateway(n)
-}
-export function gateway(n: number) { return n }
-export function unrelated() { return 0 }
-`)
-  const steps = verifySteps(index, [
-    { text: 'submit', file: 'src/checkout.ts', symbol: 'submit' },
-    { text: 'charge', file: './src/charge.ts', symbol: 'charge()' },
-    { text: 'gateway', file: 'src/charge.ts', symbol: 'Charge.gateway' },
-    { text: 'wrong file', file: 'src/checkout.ts', symbol: 'gateway' },
-    { text: 'not called', file: 'src/charge.ts', symbol: 'unrelated' },
-    { text: 'made up', file: 'src/charge.ts', symbol: 'refund' },
-  ])
-  assert.deepEqual(steps.map((s) => s.verified), [true, true, true, false, false, false])
-  assert.equal(steps[1].line, 1)
-  assert.match(steps[3].note!, /defined in src\/charge.ts/)
-  assert.match(steps[4].note!, /no earlier step calls/)
-  assert.match(steps[5].note!, /not found/)
-})
-
-test("flow: calls from a file's top level (tests, scripts) make the next step reachable", () => {
-  const index = new SymbolIndex()
-  index.add('src/math.js', 'export function add(a, b) {\n  return a + b\n}\nexport function unused() {}\n')
-  index.add('src/math.test.js', "import { test } from 'node:test'\nimport { add } from './math.js'\ntest('add', () => add(1, 2))\n")
-  const steps = verifySteps(index, [
-    { text: 'the test runs', file: 'src/math.test.js', symbol: 'test' },
-    { text: 'add is called', file: 'src/math.js', symbol: 'add' },
-    { text: 'unused is not', file: 'src/math.js', symbol: 'unused' },
-  ])
-  assert.deepEqual(steps.map((s) => [s.exists, s.verified]), [[false, false], [true, true], [true, false]])
+  index.add('src/checkout.ts', "import { charge } from './charge'\nexport function submit() {\n  return charge(1)\n}\n")
+  index.add('src/charge.ts', 'export function charge(n: number) {\n  return gateway(n)\n}\nexport function gateway(n: number) { return n }\n')
+  assert.deepEqual(index.callers('charge').map((d) => d.name), ['submit'])
+  assert.deepEqual(index.callees(index.find('charge')!).map((d) => d.name), ['gateway'])
 })

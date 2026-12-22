@@ -11,14 +11,14 @@ agents:
   implement: claude
   review: claude           # set to codex for a second opinion from a different model
   # Choose a model with the long form:  spec: { use: claude, model: opus }
-  # fast_model: haiku      # for labels and the overview on the review page
+  # fast_model: haiku      # for the explanations on the review page
 
 spec:
   format: html             # html (a page with diagrams) | md
 
 limits:
   max_parallel_runs: 2
-  reserve_for_review: 85%  # background runs stop here; the rest is for hover/ask/flow
+  reserve_for_review: 85%  # background runs stop here; the rest is for questions
   on_limit: wait           # wait | switch_agent | api_key
   api_key_monthly_cap: 20  # USD, only used when on_limit: api_key
   max_retries: 3           # for real errors; limit pauses don't count

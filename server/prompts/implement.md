@@ -13,4 +13,3 @@ Implement it. Run the project's tests if there are any.
 Final answer:
 - status: "done", or "question" if you need the human to decide something (then put it in question).
 - summary: 1-3 sentences on what you changed.
-- labels: for every function, method or class you added or changed: file, symbol (name as defined), word (ONE lowercase word for what it does, e.g. pays, validates, retries), sentence (one plain sentence, max 20 words).

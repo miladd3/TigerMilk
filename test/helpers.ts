@@ -20,6 +20,17 @@ export function makeShop(dir = join(tmp(), 'shop')): string {
   return dir
 }
 
+/** A Claude Code session in `claudeDir` where `asked` made it write these files as they are on `branch`. */
+export function writeSession(claudeDir: string, repo: string, branch: string, asked: string, files: string[]) {
+  const at = new Date().toISOString()
+  const line = (type: 'user' | 'assistant', content: unknown) => JSON.stringify({ type, cwd: repo, sessionId: 's1', timestamp: at, message: { role: type, content } })
+  const lines = [line('user', asked), ...files.flatMap((file, i) => [
+    line('assistant', [{ type: 'tool_use', id: `t${i}`, name: 'Write', input: { file_path: join(repo, file), content: git(repo, 'show', `${branch}:${file}`) } }]),
+    line('user', [{ type: 'tool_result', tool_use_id: `t${i}`, content: 'ok' }]),
+  ])]
+  writeFiles(join(claudeDir, 'projects', repo.replace(/\W/g, '-')), { 's1.jsonl': lines.join('\n') })
+}
+
 /** A small repo with the given files on main. */
 export function makeRepo(files: Record<string, string>, dir = join(tmp(), 'repo')): string {
   mkdirSync(dir, { recursive: true })
@@ -75,6 +86,11 @@ export async function startServer(env: Record<string, string> = {}): Promise<Tes
       FACTORY_CLAUDE_BIN: join(ROOT, 'test/fakes/fake-claude.ts'),
       FACTORY_CODEX_BIN: join(ROOT, 'test/fakes/fake-codex.ts'),
       FAKE_AGENT_DIR: agentDir,
+      // No session logs of the machine's own agents in the tests.
+      CLAUDE_CONFIG_DIR: join(dataDir, 'claude'),
+      CODEX_HOME: join(dataDir, 'codex'),
+      COPILOT_HOME: join(dataDir, 'copilot'),
+      FACTORY_VSCODE_USER: join(dataDir, 'vscode'),
       FACTORY_RETRY_BASE_MS: '50',
       FACTORY_LIMIT_BACKOFF_MS: '300',
       FACTORY_NOTIFY_URL: '',

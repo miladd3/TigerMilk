@@ -36,10 +36,12 @@ Rules:
 
 | File | Used for | Names |
 | --- | --- | --- |
-| [`overview.md`](overview.md) | The summary and the risky files | **files**, **diff**, intent |
-| [`labels.md`](labels.md) | The hover labels | **symbols**, intent |
-| [`ask.md`](ask.md) | The first question about a symbol | **question**, symbol, file, where, intent, code, callers, callees, diff |
-| [`flow.md`](flow.md) | The runtime flow | **question**, intent, files |
+| [`overview.md`](overview.md) | The summary, the risky files, why each file changed, and the key behaviors of important new files | **files**, **diff**, intent |
+| [`notes.md`](notes.md) | The notes on the edits: of the important files, or of the file you ask about | **diffs**, intent |
+| [`behaviors.md`](behaviors.md) | The key behaviors of a new file, when you ask | **diff**, intent |
+| [`why.md`](why.md) | Why a file changed, when you ask | **diff**, file, verb, intent, files |
+| [`scope.md`](scope.md) | The check of each file against what you asked for | **asked**, **files**, spec |
+| [`ask.md`](ask.md) | The first question about a change or a file | **question**, subject, about, intent, diff, file, symbol, where, code, callers, callees |
 
 ## Discussions
 

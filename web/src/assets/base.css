@@ -11,6 +11,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
 code, pre { font-family: var(--font-code); }
 a { color: var(--color-accent); }
 :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+/* "Working on it" text, e.g. while the AI answers. */
+@keyframes pulse { 50% { opacity: 0.4; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

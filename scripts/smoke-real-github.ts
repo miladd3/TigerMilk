@@ -90,10 +90,10 @@ try {
   // ---- 1. M1 review of the outside PR
   const r = await s.api<Review>('POST', '/api/reviews/pull', { repo: dir, number: outsidePr })
   check(r.pr?.number === outsidePr && r.files.some((f) => f.path === 'src/math.js' && f.class === 'important'), 'M1: PR fetched from GitHub and classified (src/math.js important)')
-  const done = await waitFor(async () => { const x = await s.api<Review>('GET', `/api/reviews/${r.key}`); return x.aiStatus !== 'pending' && x.labelsStatus !== 'pending' && x }, 5 * 60_000)
+  const done = await waitFor(async () => { const x = await s.api<Review>('GET', `/api/reviews/${r.key}`); return x.aiStatus !== 'pending' && x.notesStatus !== 'pending' && x }, 5 * 60_000)
   check(done.aiStatus === 'done' && !!done.overview?.overall, `M1: AI overview: ${done.overview?.overall ?? done.aiError}`)
-  const hover = await s.api('GET', `/api/reviews/${r.key}/hover?file=src/math.js&symbol=multiply`)
-  check(!!hover?.label?.word, `M1: hover label for multiply: ${hover?.label?.word} — ${hover?.label?.sentence}`)
+  const notes = done.files.find((f) => f.path === 'src/math.js')?.notes?.notes ?? []
+  check(notes.length > 0, `M1: notes on src/math.js: ${notes.map((n) => n.title).join('; ')}`)
   const ask = await s.api('POST', `/api/reviews/${r.key}/ask`, { file: 'src/math.js', symbol: 'multiply', question: 'Does the PR description match what this does?' })
   check(!ask.messages[1].text.startsWith('⚠'), `M1: Ask answered with the PR description as context: ${ask.messages[1].text.slice(0, 140).replace(/\n/g, ' ')}`)
 

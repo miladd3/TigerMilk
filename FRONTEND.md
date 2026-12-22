@@ -224,7 +224,7 @@ Colors, spacing, radii and fonts live in `src/assets/tokens.css` as variables on
 - **One job per component.** If you describe it with "and", split it.
 - **Open for extension, closed for modification:** extend with slots, a parent class or a variant, not with a new `if` inside the component for one caller.
 - **Slots over configuration props** for content (`<template #actions>` instead of `actionsLabel`, `actionsIcon`, …).
-- **Logic in composables** (`useTask`, `useSymbolHover`) and wrappers in `lib/`; components stay mostly template and wiring.
+- **Logic in composables** (`useTask`, `useExplain`) and wrappers in `lib/`; components stay mostly template and wiring.
 - **Depend on our interfaces**, not libraries (§4).
 
 ---
@@ -234,7 +234,7 @@ Colors, spacing, radii and fonts live in `src/assets/tokens.css` as variables on
 Every view must work on a phone (360px wide and up), not just shrink.
 
 - **No sideways page scroll.** Wide content (code, tables) scrolls inside its own box.
-- **Touch has no hover.** Anything shown on hover must also be reachable by tap (e.g. the symbol label also appears in the Ask panel header). Turn hover-only UI off on touch devices (`(hover: hover)`), so a tap doesn't open it by accident.
+- **Touch has no hover.** Anything shown on hover must also be reachable by tap (e.g. the card of a change opens when you tap the change or the mark beside it). Turn hover-only UI off on touch devices (`(hover: hover)`), so a tap doesn't open it by accident.
 - **Re-arrange, don't squeeze.** Side panels become a drawer or a bottom sheet; the main content gets the screen. The page scrolls like a normal phone page.
 - **Tap targets at least 36px tall**, with room between them.
 - **Test at 390×844 with touch emulation** (e.g. Playwright `isMobile: true, hasTouch: true`) before calling a UI change done.

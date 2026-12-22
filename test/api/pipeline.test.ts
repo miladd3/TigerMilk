@@ -6,7 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { addOrigin, git, makeRepo, startServer, waitFor, type TestServer } from '../helpers.ts'
 import { startFakeGitHub } from '../fakes/fake-github.ts'
-import type { HoverInfo, Review, Task, TaskDetail, ConfigDoc, RunEvent } from '../../shared/types.ts'
+import type { Review, Task, TaskDetail, ConfigDoc, RunEvent } from '../../shared/types.ts'
 
 const servers: TestServer[] = []
 after(() => Promise.all(servers.map((s) => s.stop())))
@@ -102,10 +102,16 @@ test('happy path with GitHub: spec gate → implement in worktree → verify →
   assert.equal(d.verify?.ai?.provider, 'codex', 'second opinion from the review agent')
   assert.ok(s2.calls().some((c) => c.provider === 'codex' && c.kind === 'review'))
 
-  // Labels written by the implementing agent show up on hover.
-  const h = await s2.api<HoverInfo>('GET', `/api/reviews/${d.reviewKey}/hover?file=src/billing/feature.ts&symbol=feature`)
-  assert.equal(h.label?.source, 'agent')
-  assert.equal(h.label?.word, 'computes')
+  // The review shows what was asked for, matched to the commit Factory made.
+  const rv = await waitFor(async () => {
+    const x = await s2.api<Review>('GET', `/api/reviews/${d.reviewKey}`)
+    return x.scopeStatus === 'done' && x
+  })
+  assert.equal(rv.promptSource, 'task')
+  assert.deepEqual(rv.prompts.map((p) => [p.id, p.text, p.agent, p.files]), [['P1', 'Add feature to billing\n\nCompute a value.\n\nAlso handle refunds', 'claude', 2]])
+  const feature = rv.files.find((f) => f.path === 'src/billing/feature.ts')!
+  assert.deepEqual([feature.ask?.blocks, feature.ask?.fromAgent, feature.ask?.scope?.asked], [{ B1: 'P1' }, 1, true])
+  assert.match(s2.calls().find((c) => c.kind === 'scope').prompt, /The spec they approved/)
 
   await approveReview(s2, d.reviewKey!)
   d = await until(s2, t.id, 'ready_to_merge')
@@ -268,7 +274,7 @@ test('reserve_for_review: background runs stop at the reserve, interactive calls
   git(repo, 'checkout', '-q', 'main')
   const r = await s.api<Review>('POST', '/api/reviews', { repo, base: 'main', head: 'side' })
   // An interactive call reports 90% usage.
-  await s.api('GET', `/api/reviews/${r.key}/hover?file=src/billing/charge.ts&symbol=charge&generate=1`)
+  await s.api('POST', `/api/reviews/${r.key}/notes`, { path: 'src/billing/charge.ts' })
   const t = await s.api<Task>('POST', '/api/tasks', { repoId, title: 'Held back', start: true })
   await new Promise((res) => setTimeout(res, 800))
   assert.equal(s.calls().filter((c) => c.kind === 'spec').length, 0, 'spec run waits')
