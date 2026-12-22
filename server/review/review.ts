@@ -72,7 +72,7 @@ function serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
 }
 const MAX_DIFF = 150_000
 
-/** Pipeline hook: a task review was approved or sent back. Set by pipeline.ts (avoids an import cycle). */
+/** Pipeline hook: a task review was approved or sent back. Set by tasks/messages.ts (avoids an import cycle). */
 let onDecision: ((taskId: number, reviewKey: string, decision: Decision, comment?: string) => Promise<void>) | undefined
 export function setDecisionHandler(fn: typeof onDecision) {
   onDecision = fn

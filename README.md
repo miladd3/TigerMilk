@@ -174,4 +174,17 @@ cd /path/to/factory && GITHUB_TOKEN=github_pat_... npm run factory
 
 Only in `server/`: `app.ts` lists every API route, `agents/` runs the `claude` and `codex` CLIs and their queue, and `prompts/` holds every prompt.
 
+In `server/tasks/`, each file has one job:
+
+| File | What it does |
+| --- | --- |
+| `actions.ts` | The buttons: create, start, approve the spec, answer, retry, delete |
+| `messages.ts` | What a message typed on a task does |
+| `read.ts` | What the pages show |
+| `runs.ts` | Starts a stage, waits for plan limits, retries, and picks what comes next |
+| `stage-spec.ts`, `stage-build.ts`, `stage-checks.ts` | What each stage does |
+| `merge.ts` | Opens the review and the pull request, and merges |
+| `stages.ts`, `spec.ts`, `worktree.ts`, `call-agent.ts`, `store.ts` | What the files above build on: the settings, the spec, the task's copy of the code, the agent, the database |
+| `preview.ts` | Runs the app from a task's code |
+
 Next to them: `shared/` (types both sides use), `test/` (unit and API tests, fakes), `e2e/` (Playwright) and `docs/notes/` (decisions and surprises, one per file).
