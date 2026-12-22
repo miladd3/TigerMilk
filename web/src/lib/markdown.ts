@@ -1,37 +1,25 @@
-// Tiny markdown → HTML for agent answers (code, bold, lists, paragraphs). Escapes everything else.
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+// Markdown → HTML for agent answers (GitHub flavor: tables, lists, links, code), wrapping `marked`.
+// The text comes from an agent, so nothing in it becomes live HTML: raw tags are shown as text, only web and
+// mail links are links, and images are links too (loading one would tell its server you are reading).
+import { Marked } from 'marked'
 
-function inline(s: string): string {
-  return esc(s)
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+function link(href: string, inner: string): string {
+  return /^(https?:|mailto:)/i.test(href) ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : inner
 }
 
+const marked = new Marked({
+  gfm: true,
+  breaks: true,
+  renderer: {
+    html: ({ text }) => esc(text),
+    heading({ tokens }) { return `<p><strong>${this.parser.parseInline(tokens)}</strong></p>` },
+    link({ href, tokens }) { return link(href, this.parser.parseInline(tokens)) },
+    image: ({ href, text }) => link(href, esc(text || href)),
+  },
+})
+
 export function renderMarkdown(src: string): string {
-  const out: string[] = []
-  const blocks = src.split(/```/)
-  blocks.forEach((block, i) => {
-    if (i % 2 === 1) {
-      out.push(`<pre><code>${esc(block.replace(/^[\w-]*\n/, ''))}</code></pre>`)
-      return
-    }
-    let list: string[] = []
-    const flush = () => {
-      if (list.length) out.push(`<ul>${list.map((l) => `<li>${inline(l)}</li>`).join('')}</ul>`)
-      list = []
-    }
-    for (const para of block.split(/\n{2,}/)) {
-      for (const line of para.split('\n')) {
-        const m = line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)$/)
-        if (m) list.push(m[1])
-        else if (line.trim()) {
-          flush()
-          const h = line.match(/^#{1,6}\s+(.*)$/)
-          out.push(h ? `<p><strong>${inline(h[1])}</strong></p>` : `<p>${inline(line)}</p>`)
-        }
-      }
-      flush()
-    }
-  })
-  return out.join('')
+  return marked.parse(src, { async: false })
 }

@@ -234,6 +234,18 @@ sequenceDiagram
 
 ---
 
+### 6.5 Discussions
+
+A place to talk to an agent (`claude` or `codex`) about a repository without starting a task. It ends in a pull request, a task, or just an answer.
+
+- Each discussion has one agent session and its own git worktree and branch. The agent can read, run and change code there, and look things up on the web. It never commits or pushes.
+- Replies show while they are written. A message sent meanwhile stops the agent and is answered in the same session. At the plan limit a discussion waits and goes on like a task (§8.2).
+- **HTML card**: a reply can hold a whole HTML page. It shows as a card in the chat, with Full screen and New tab. The page is sealed: it runs its own scripts, but has its own origin (CSP `sandbox`), so it can't read Factory's storage or call its API.
+- **Open PR**: the agent drafts title and description, you edit them, and Factory commits, pushes and opens it. Then the verify commands run and the review (§6) opens. Merge in Factory needs passed checks and your approval. Request changes goes to the discussion's agent.
+- **Make a task**: the agent drafts it from the talk, you edit it, and it starts in the pipeline (§5) with its own branch. Code changed in the discussion is not carried over.
+
+---
+
 ## 7. Configuration: `factory.yaml`
 
 This file lives in the repo and is reviewed like code. The UI reads and edits the same file.

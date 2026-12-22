@@ -1,7 +1,8 @@
 // What the rest of the server knows about agents. Providers wrap the official CLIs (SPEC §8.1).
 import type { ProviderName } from '../../shared/types.ts'
 
-export type ToolMode = 'none' | 'read' | 'edit'
+/** discuss = edit, plus the web. */
+export type ToolMode = 'none' | 'read' | 'edit' | 'discuss'
 
 export interface AgentRequest {
   prompt: string
@@ -20,6 +21,8 @@ export interface AgentRequest {
   apiKey?: string
   signal?: AbortSignal
   onLog?: (kind: 'text' | 'tool' | 'status', text: string) => void
+  /** Pieces of a text as it is written; the whole text still arrives through onLog. */
+  onDelta?: (text: string) => void
   /** Called as soon as the session id is known, so a crash mid-run can still resume it. */
   onSession?: (id: string) => void
 }

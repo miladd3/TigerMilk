@@ -12,6 +12,7 @@ const TOOLS = {
   none: [] as string[],
   read: ['Read', 'Grep', 'Glob'],
   edit: ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash'],
+  discuss: ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash', 'WebSearch', 'WebFetch'],
 }
 
 export function claudeArgs(req: AgentRequest): string[] {
@@ -27,7 +28,8 @@ export function claudeArgs(req: AgentRequest): string[] {
     '--tools', tools.join(','),
   ]
   if (tools.length) args.push('--allowedTools', ...tools)
-  if (req.tools === 'edit') args.push('--permission-mode', 'acceptEdits')
+  if (req.tools === 'edit' || req.tools === 'discuss') args.push('--permission-mode', 'acceptEdits')
+  if (req.onDelta) args.push('--include-partial-messages')
   if (req.schema) args.push('--json-schema', JSON.stringify(strictSchema(req.schema)))
   if (req.resume) args.push('--resume', req.resume)
   if (req.system) args.push('--append-system-prompt', req.system)
@@ -39,7 +41,7 @@ export function claudeArgs(req: AgentRequest): string[] {
 const EXIT_GRACE_MS = 5000
 
 function describeTool(name: string, input: Record<string, any>): string {
-  const target = input.file_path ?? input.path ?? input.pattern ?? input.command ?? ''
+  const target = input.file_path ?? input.path ?? input.pattern ?? input.command ?? input.query ?? input.url ?? ''
   return `${name} ${String(target).slice(0, 200)}`.trim()
 }
 
@@ -118,6 +120,9 @@ export function createClaude(report: UsageReporter): Provider {
             const limited = info.status === 'rejected'
             if (limited) rejectedUntil = typeof info.resetsAt === 'number' ? info.resetsAt * 1000 : resetsAt
             if (!req.apiKey) report('claude', { utilization: top ? top.utilization! * 100 : undefined, resetsAt, limited })
+          } else if (ev.type === 'stream_event') {
+            const d = ev.event?.delta
+            if (!ev.parent_tool_use_id && d?.type === 'text_delta' && d.text) req.onDelta?.(d.text)
           } else if (ev.type === 'assistant') {
             for (const c of ev.message?.content ?? []) {
               if (c.type === 'text' && c.text) {

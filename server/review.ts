@@ -77,6 +77,13 @@ let onDecision: ((taskId: number, reviewKey: string, decision: Decision, comment
 export function setDecisionHandler(fn: typeof onDecision) {
   onDecision = fn
 }
+/** Same for the review of a discussion's pull request. Set by discussions.ts. */
+let onDiscussionDecision: ((discussionId: number, reviewKey: string, decision: Decision, said: string) => Promise<void>) | undefined
+export function setDiscussionDecisionHandler(fn: typeof onDiscussionDecision) {
+  onDiscussionDecision = fn
+}
+const discussionOf = (key: string) => db.get<{ id: number }>('SELECT id FROM discussions WHERE review_key = ?', key)?.id
+
 /** Pipeline hook: extra context (the task spec) for a task's review. */
 let taskContext: ((taskId: number) => string | undefined) | undefined
 export function setTaskContext(fn: typeof taskContext) {
@@ -85,7 +92,7 @@ export function setTaskContext(fn: typeof taskContext) {
 
 // ---------------------------------------------------------------- open
 
-export async function openReview(input: { repo: string; base?: string; head: string; taskId?: number; pr?: { number: number; url: string } }): Promise<Review> {
+export async function openReview(input: { repo: string; base?: string; head: string; taskId?: number; pr?: { number: number; url: string; title?: string; body?: string } }): Promise<Review> {
   if (typeof input.repo !== 'string' || typeof input.head !== 'string' || !input.head) throw new HttpError(400, 'repo and head are required')
   const repo = resolve(input.repo)
   if (!(await git.isRepo(repo))) throw new HttpError(400, `not a git repo: ${repo}`)
@@ -100,9 +107,10 @@ export async function openReview(input: { repo: string; base?: string; head: str
        pr_number = COALESCE(excluded.pr_number, pr_number), pr_url = COALESCE(excluded.pr_url, pr_url)`,
     key, repo, base, input.head, baseSha, headSha, input.taskId ?? null, input.pr?.number ?? null, input.pr?.url ?? null, db.now(),
   )
+  if (input.pr?.title) db.cacheSet(`pr:${key}`, { title: input.pr.title, body: input.pr.body ?? '' })
   const st = await state(key)
   if (input.taskId) st.taskId = input.taskId
-  if (input.pr) st.pr = input.pr
+  if (input.pr) st.pr = { number: input.pr.number, url: input.pr.url }
   return getReview(key)
 }
 
@@ -235,7 +243,7 @@ export async function getReview(key: string): Promise<Review> {
   const appr = db.get<{ decision: Decision; at: string; comment: string | null }>(
     'SELECT decision, at, comment FROM approvals WHERE review_key = ? ORDER BY id DESC LIMIT 1', key)
   return {
-    key, ref: st.ref, baseSha: st.baseSha, headSha: st.headSha, taskId: st.taskId, pr: st.pr, commits: st.commits, files,
+    key, ref: st.ref, baseSha: st.baseSha, headSha: st.headSha, taskId: st.taskId, discussionId: discussionOf(key), pr: st.pr, commits: st.commits, files,
     overview: ov ? { overall: ov.overall, boringSummary: ov.boringSummary } : undefined,
     aiStatus: ov ? 'done' : st.aiStatus, aiError: st.aiError, labelsStatus: st.labelsStatus,
     gate: st.cfg.gates.code_review,
@@ -647,10 +655,11 @@ export async function decide(key: string, decision: Decision, comment?: string) 
     if (pending.length) throw new HttpError(400, `review these files first: ${pending.map((f) => f.path).join(', ')}`)
   }
   // A task's decision moves the pipeline (push, PR); the approval is recorded only once that worked.
-  if (r.taskId && onDecision) await onDecision(r.taskId, key, decision, comment)
-  if (decision === 'changes_requested') markCommentsSent(key)
   // The record says what was asked for: the comment and the fixes that went with it.
   const said = [comment?.trim(), decision === 'changes_requested' && open.length ? open.join('\n') : ''].filter(Boolean).join('\n')
+  if (r.taskId && onDecision) await onDecision(r.taskId, key, decision, comment)
+  else if (r.discussionId && onDiscussionDecision) await onDiscussionDecision(r.discussionId, key, decision, said)
+  if (decision === 'changes_requested') markCommentsSent(key)
   db.run('INSERT INTO approvals (task_id, review_key, gate, decision, comment, at) VALUES (?, ?, ?, ?, ?, ?)',
     r.taskId ?? null, key, 'code_review', decision, said || null, db.now())
   return getReview(key)

@@ -61,6 +61,7 @@ const STATUS: Record<TaskChange['status'], string> = { added: 'A', modified: 'M'
       <span v-if="task.branch">Branch <code class="task-side-path">{{ task.branch }}</code></span>
       <span>Base <code class="task-side-path">{{ task.base }}</code></span>
       <span v-if="tokens">{{ tokens.toLocaleString() }} tokens</span>
+      <RouterLink v-if="task.discussionId" :to="`/discussions/${task.discussionId}`">From a discussion</RouterLink>
       <RouterLink v-if="task.parentId" :to="`/tasks/${task.parentId}`">Follow-up to #{{ task.parentId }}</RouterLink>
     </section>
   </aside>

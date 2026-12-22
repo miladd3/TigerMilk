@@ -1,13 +1,14 @@
 // The run queue (SPEC §8.2). Interactive work (hover, Ask, flow) has its own slots and never waits
 // behind background runs. Background runs wait for a free slot (max_parallel_runs), for the provider
 // to come out of a limit pause, and stop starting once usage reaches reserve_for_review.
+// Discussions (SPEC §6.5) have slots of their own: the human waits for them, but they can take minutes.
 import * as usage from './usage.ts'
 import { env } from './env.ts'
 import { emit } from './events.ts'
 import { LimitError } from './agents/types.ts'
 import type { ProviderName } from '../shared/types.ts'
 
-export type Priority = 'interactive' | 'background'
+export type Priority = 'interactive' | 'discussion' | 'background'
 
 export interface Job<T> {
   priority: Priority
@@ -27,7 +28,8 @@ interface Waiting {
 }
 
 const waiting: Waiting[] = []
-const running = { interactive: new Map<ProviderName, number>(), background: new Map<ProviderName, number>() }
+const running = { interactive: new Map<ProviderName, number>(), discussion: new Map<ProviderName, number>(), background: new Map<ProviderName, number>() }
+const slots = { interactive: env.maxInteractive, discussion: env.maxDiscussions }
 const total = (p: Priority) => [...running[p].values()].reduce((a, b) => a + b, 0)
 let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -59,7 +61,8 @@ export function pump() {
   // Interactive first, in arrival order.
   for (let i = 0; i < waiting.length; ) {
     const w = waiting[i]
-    if (w.job.priority === 'interactive' && total('interactive') < env.maxInteractive) {
+    const p = w.job.priority
+    if (p !== 'background' && total(p) < slots[p]) {
       waiting.splice(i, 1)
       launch(w)
     } else i++
@@ -76,7 +79,7 @@ export function pump() {
 }
 
 export function schedule<T>(job: Job<T>): Promise<T> {
-  if (job.priority === 'interactive') {
+  if (job.priority !== 'background') {
     // The user is waiting: say so now instead of queueing behind a limit pause.
     const paused = usage.pausedUntil(job.provider)
     if (paused) return Promise.reject(new LimitError(`${job.provider} is paused for the plan limit until ${new Date(paused).toLocaleTimeString()}`, paused))
@@ -92,7 +95,7 @@ usage.onUsageChange(() => setImmediate(pump))
 export function stats(p: ProviderName) {
   return {
     runningBackground: running.background.get(p) ?? 0,
-    runningInteractive: running.interactive.get(p) ?? 0,
+    runningInteractive: (running.interactive.get(p) ?? 0) + (running.discussion.get(p) ?? 0),
     queued: waiting.filter((w) => w.job.provider === p).length,
   }
 }

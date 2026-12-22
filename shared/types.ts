@@ -108,6 +108,8 @@ export interface Review {
   headSha: string
   /** Set when this review belongs to a pipeline task. */
   taskId?: number
+  /** Set when this review is for a discussion's pull request. */
+  discussionId?: number
   pr?: { number: number; url: string }
   commits: { sha: string; subject: string; body: string }[]
   files: ChangedFile[]
@@ -347,6 +349,8 @@ export interface Task {
   reviewKey?: string
   /** The task this one continues (a follow-up). */
   parentId?: number
+  /** The discussion it was made from. */
+  discussionId?: number
   createdAt: string
   updatedAt: string
 }
@@ -402,6 +406,71 @@ export interface ReviewComment {
   at: string
 }
 
+// ---------------------------------------------------------------- discussions (SPEC §6.5)
+
+/** interrupted = Factory stopped while the agent was answering. */
+export type DiscussionStatus = 'idle' | 'running' | 'waiting_limit' | 'interrupted'
+
+export interface Discussion {
+  id: number
+  repoId: number
+  title: string
+  agent: ProviderName
+  status: DiscussionStatus
+  base: string
+  branch?: string
+  /** Set while it waits for the plan limit (epoch ms). */
+  limitUntil?: number
+  pr?: { number: number; url: string; state: 'open' | 'merged' | 'closed' }
+  createdAt: string
+  updatedAt: string
+}
+
+/** A piece of an agent's reply: text, an HTML page shown as a card, or a page it is still writing. */
+export type ReplyPart =
+  | { kind: 'text'; text: string }
+  | { kind: 'html'; title: string; /** Address of the sealed page. */ url: string }
+  | { kind: 'drawing' }
+
+export interface DiscussionMessage {
+  id: number
+  at: string
+  /** tool = one step ("Read src/a.ts"); note = something Factory did or saw. */
+  role: 'you' | 'agent' | 'tool' | 'note' | 'error'
+  parts: ReplyPart[]
+}
+
+/** The verify commands, run for the pull request's commit. */
+export interface DiscussionChecks {
+  status: 'running' | 'passed' | 'failed' | 'stopped'
+  results: VerifyResult[]
+}
+
+export interface DiscussionDetail extends Discussion {
+  repo: Repo
+  messages: DiscussionMessage[]
+  /** The reply being written now; `block` counts replies so late pieces are not mixed up. */
+  live: { block: number; text: string }
+  changes: Omit<TaskChange, 'class' | 'locked'>[]
+  /** There is code that is not in the pull request yet (or no pull request yet). */
+  unpushed: boolean
+  /** Why a pull request can't be opened from this repo, if it can't. */
+  prProblem?: string
+  checks?: DiscussionChecks
+  reviewKey?: string
+  /** Decision on the pull request's current code. */
+  approval?: Decision
+  /** gates.code_review is off: merging needs no review. */
+  reviewOff: boolean
+  tasks: { id: number; title: string; state: TaskState }[]
+}
+
+/** What the agent drafts for a pull request or a task; the human edits it before it is used. */
+export interface HandoffDraft {
+  title: string
+  body: string
+}
+
 // ---------------------------------------------------------------- usage (SPEC §8.2)
 
 export interface ProviderUsage {
@@ -434,4 +503,7 @@ export type ServerEvent =
   | { type: 'run_log'; taskId: number; runId: number; event: RunEvent }
   | { type: 'usage' }
   | { type: 'preview'; taskId: number }
+  | { type: 'discussion'; discussionId: number }
+  /** More of the reply being written: `text` starts at character `at` of reply `block`. */
+  | { type: 'discussion_live'; discussionId: number; block: number; at: number; text: string }
   | { type: 'notify'; title: string; body: string; taskId?: number }

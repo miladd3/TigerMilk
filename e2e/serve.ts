@@ -40,7 +40,11 @@ for (const project of ['desktop', 'mobile']) {
   const talk = makeRepo({ 'factory.yaml': PIPELINE_YAML, 'preview.mjs': PREVIEW_APP, 'src/billing/charge.ts': 'export function charge() {\n  return 1\n}\n' }, join(dataDir, `talk-${project}`))
   repos[`me/talk-${project}`] = addOrigin(talk)
   git(talk, 'push', '-q', 'origin', 'main')
-  fixture[project] = { shop, pipe, slug: `me/pipe-${project}`, talk: { pipe: talk, slug: `me/talk-${project}` } }
+  // And one for discussions.spec.ts, for the same reason.
+  const chat = makeRepo({ 'factory.yaml': PIPELINE_YAML, 'src/billing/charge.ts': 'export function charge() {\n  return 1\n}\n' }, join(dataDir, `chat-${project}`))
+  repos[`me/chat-${project}`] = addOrigin(chat)
+  git(chat, 'push', '-q', 'origin', 'main')
+  fixture[project] = { shop, pipe, slug: `me/pipe-${project}`, talk: { pipe: talk, slug: `me/talk-${project}` }, chat: { pipe: chat, slug: `me/chat-${project}` } }
 }
 const gh = await startFakeGitHub({ repos, token: 'e2e-token' })
 

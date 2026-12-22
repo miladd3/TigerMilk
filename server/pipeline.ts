@@ -36,7 +36,7 @@ interface TaskRow {
   id: number; repo_id: number; title: string; body: string; state: TaskState; base: string; branch: string | null
   worktree: string | null; limit_until: number | null; question: string | null; error: string | null; attempts: number
   pr_number: number | null; pr_url: string | null; review_key: string | null; feedback: string; created_at: string; updated_at: string
-  parent_id: number | null
+  parent_id: number | null; discussion_id: number | null
 }
 interface RunRow {
   id: number; task_id: number; stage: RunStage; agent: ProviderName; status: Run['status']; session_id: string | null
@@ -48,7 +48,7 @@ const toTask = (r: TaskRow): Task => ({
   branch: r.branch ?? undefined, worktree: r.worktree ?? undefined, limitUntil: r.limit_until && r.limit_until > Date.now() ? r.limit_until : undefined,
   question: r.question ?? undefined, error: r.error ?? undefined, attempts: r.attempts,
   pr: r.pr_number ? { number: r.pr_number, url: r.pr_url ?? '' } : undefined, reviewKey: r.review_key ?? undefined,
-  parentId: r.parent_id ?? undefined, createdAt: r.created_at, updatedAt: r.updated_at,
+  parentId: r.parent_id ?? undefined, discussionId: r.discussion_id ?? undefined, createdAt: r.created_at, updatedAt: r.updated_at,
 })
 function lastActivity(runId: number): Pick<Run, 'lastActivity' | 'lastActivityAt'> {
   const at = db.get<{ at: string }>('SELECT at FROM run_events WHERE run_id = ? ORDER BY id DESC LIMIT 1', runId)?.at
@@ -124,7 +124,7 @@ async function exclusive<T>(id: number, fn: () => Promise<T>): Promise<T> {
 }
 
 /** Refuse to start AI work on a factory.yaml with problems (e.g. verify commands silently ignored). */
-async function assertConfigOk(repoPath: string) {
+export async function assertConfigOk(repoPath: string) {
   const doc = await repos.readConfig(repoPath)
   if (doc.problems.length) throw new HttpError(400, `fix factory.yaml first (Settings): ${doc.problems.join('; ')}`)
 }
@@ -242,13 +242,13 @@ function expect(id: number, states: TaskState[]): TaskRow {
   return r
 }
 
-export async function create(input: { repoId: number; title: string; body?: string; base?: string; start?: boolean; parentId?: number }): Promise<Task> {
+export async function create(input: { repoId: number; title: string; body?: string; base?: string; start?: boolean; parentId?: number; discussionId?: number }): Promise<Task> {
   if (typeof input.title !== 'string' || !input.title.trim()) throw new HttpError(400, 'title is required')
   const repo = repos.byId(Number(input.repoId))
   const base = input.base?.trim() || repo.defaultBranch
   if (!(await git.tryResolve(repo.path, base))) throw new HttpError(400, `unknown base branch: ${base}`)
-  const id = db.run('INSERT INTO tasks (repo_id, title, body, state, base, created_at, updated_at, parent_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    repo.id, input.title.trim().slice(0, 200), (input.body ?? '').trim(), 'backlog', base, db.now(), db.now(), input.parentId ?? null)
+  const id = db.run('INSERT INTO tasks (repo_id, title, body, state, base, created_at, updated_at, parent_id, discussion_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    repo.id, input.title.trim().slice(0, 200), (input.body ?? '').trim(), 'backlog', base, db.now(), db.now(), input.parentId ?? null, input.discussionId ?? null)
   emit({ type: 'task', taskId: id })
   if (input.start) await start(id)
   return toTask(taskRow(id))
@@ -861,7 +861,7 @@ async function afterImplement(id: number, runId: number, data: any, text: string
  * Run one verify command. It runs agent-written code, so it gets no Factory secrets, and it runs in its own
  * process group: a timeout or a cancel kills everything it started (test runners, servers), not just `sh`.
  */
-function sh(cmd: string, cwd: string, signal: AbortSignal): Promise<VerifyResult> {
+export function sh(cmd: string, cwd: string, signal: AbortSignal): Promise<VerifyResult> {
   return new Promise((resolve) => {
     const p = spawn('sh', ['-c', cmd], { cwd, detached: true, env: safeEnv({ CI: '1' }) })
     let out = ''
