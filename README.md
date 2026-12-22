@@ -103,6 +103,16 @@ Server environment variables:
 
 Agents and verify commands run with Factory's secrets removed from their environment (`GITHUB_TOKEN`, `FACTORY_*`, API keys).
 
+## Configure the pipeline
+
+Everything is a file in your repo, so there is nothing to look for in the UI:
+
+- **Prompts**: copy one from [`server/prompts`](server/prompts/README.md) to `.factory/prompts/` in your repo and edit it. That page lists all of them.
+- **Models, your own steps, skipped stages**: in `factory.yaml`, see [SPEC §7.2](SPEC.md#72-models-own-steps-skipped-stages).
+- **What an agent really got**: open **Log** on a run of a task, then "What the agent was sent".
+
+New tasks use your edits at once, committed or not. A running task keeps the pipeline it started with.
+
 ## Tests
 
 ```bash

@@ -4,7 +4,9 @@ import { existsSync, mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import * as git from './git.ts'
 import * as db from './db.ts'
+import * as prompts from './prompts.ts'
 import * as repos from './repos.ts'
+import { defaultModel } from './agents/model.ts'
 import { env } from './env.ts'
 import { HttpError } from './repos.ts'
 import { classify } from './config.ts'
@@ -269,6 +271,9 @@ function intent(st: State): string {
   return st.intentExtra ? `${st.intentExtra}\n\nCommits:\n${commits}` : commits
 }
 
+/** The repo's own prompts, as they are now. */
+const ownPrompts = (st: State) => prompts.read(st.ref.repo).set
+
 /** AI calls for a review use the repo's default agent. Background passes go through the queue too. */
 function background<T>(st: State, req: AgentRequest) {
   const provider = st.cfg.agents.default
@@ -282,22 +287,11 @@ async function runOverview(st: State) {
   if (db.cacheGet(`overview:${st.key}`)) return
   try {
     const { data } = await background<Overview>(st, {
-      model: 'fast', tools: 'none', cwd: st.ref.repo,
-      prompt: `You are helping a human review a code change. Be short and concrete, plain words.
-
-Intent:
-${intent(st)}
-
-Changed files and the class given by the repo's rules:
-${st.files.map((f) => `- ${f.path} (${f.status}, +${f.additions} -${f.deletions}, rule: ${f.ruleClass})`).join('\n')}
-
-Diff:
-${diffForPrompt(st.diff, MAX_DIFF)}
-
-Return:
-- overall: 1-2 sentences on what this change does.
-- boringSummary: one line summarizing all files classed boring, e.g. "added 3 DTOs, updated 2 tests".
-- files: for EVERY changed file: summary (max 12 words), risky (true only if a reviewer must look: security/auth, money, data loss, public API change, behaviour change not described in the intent), reason (short, empty if not risky).`,
+      model: 'fast', modelName: st.cfg.models.fast, tools: 'none', cwd: st.ref.repo,
+      prompt: prompts.text(ownPrompts(st), 'overview', {
+        intent: intent(st), diff: diffForPrompt(st.diff, MAX_DIFF),
+        files: st.files.map((f) => `- ${f.path} (${f.status}, +${f.additions} -${f.deletions}, rule: ${f.ruleClass})`).join('\n'),
+      }),
       schema: {
         type: 'object', required: ['overall', 'boringSummary', 'files'],
         properties: {
@@ -347,10 +341,6 @@ const LABEL_SCHEMA = {
 }
 const oneWord = (w: string) => w.trim().split(/\s+/)[0].toLowerCase()
 
-export const LABEL_RULES = `For each symbol give:
-- word: ONE lowercase verb or noun saying what it does (e.g. pays, validates, retries, config, dto).
-- sentence: one plain sentence (max 20 words) on what it does. No filler, no "This function".`
-
 /** Separate pass over the diff for symbols nobody labeled yet (SPEC §6.3 MVP note). */
 async function runLabels(st: State) {
   const todo = [...st.changed.values()].flat().filter((s) => !db.cacheGet(keyOf(st, s)))
@@ -361,8 +351,8 @@ async function runLabels(st: State) {
       const code = batch.map((s) =>
         `### ${s.file} :: ${s.name} (${s.kind}, ${s.change})\n${sliceLines(st.index.files.get(s.file) ?? '', s.startLine, Math.min(s.endLine, s.startLine + 60))}`).join('\n\n')
       const { data } = await background<{ labels: { file: string; symbol: string; word: string; sentence: string }[] }>(st, {
-        model: 'fast', tools: 'none', cwd: st.ref.repo, schema: LABEL_SCHEMA,
-        prompt: `Label symbols touched by a code change so a reviewer can skim it.\n\nIntent:\n${intent(st)}\n\n${LABEL_RULES}\n\nSymbols:\n\n${code}`,
+        model: 'fast', modelName: st.cfg.models.fast, tools: 'none', cwd: st.ref.repo, schema: LABEL_SCHEMA,
+        prompt: prompts.text(ownPrompts(st), 'labels', { intent: intent(st), symbols: code }),
       })
       for (const l of data.labels ?? []) {
         const s = batch.find((t) => t.file === l.file && t.name === l.symbol)
@@ -424,8 +414,8 @@ export async function hover(key: string, file: string, name: string, generate: b
     // Hovering over the same name from two places makes one AI call, not two.
     label = await once(lk, async () => {
       const { data } = await interactive<{ labels: { word: string; sentence: string }[] }>(st.cfg.agents.default, {
-        model: 'fast', tools: 'none', cwd: st.ref.repo, schema: LABEL_SCHEMA,
-        prompt: `${LABEL_RULES}\n\nLabel this one symbol (${d.kind} ${d.name} in ${d.file}):\n\n${st.index.body(d).slice(0, 8000)}`,
+        model: 'fast', modelName: st.cfg.models.fast, tools: 'none', cwd: st.ref.repo, schema: LABEL_SCHEMA,
+        prompt: prompts.text(ownPrompts(st), 'labels', { intent: intent(st), symbols: `Label this one symbol (${d.kind} ${d.name} in ${d.file}):\n\n${st.index.body(d).slice(0, 8000)}` }),
       })
       const l = data.labels?.[0]
       if (!l?.word) return undefined
@@ -482,38 +472,21 @@ async function askInThread(st: State, key: string, id: number, input: { file: st
     JSON.stringify(messages), sessionId ?? null, db.now(), id)
   save()
 
-  let prompt = input.question
-  if (!row.session_id) {
-    const d = st.index.find(input.symbol, input.file)
-    const body = d ? st.index.body(d) : '(symbol not found by code intel)'
-    const callers = d ? st.index.callers(d.name).map((c) => `- ${c.file}:${c.startLine} ${c.name}`).join('\n') : ''
-    const callees = d ? st.index.callees(d).map((c) => `- ${c.file}:${c.startLine} ${c.name}`).join('\n') : ''
-    prompt = `I'm reviewing a code change and have a question about \`${input.symbol}\` in ${input.file}.
-
-Intent of the change:
-${intent(st)}
-
-Code of ${input.symbol}${d ? ` (${d.file}:${d.startLine}-${d.endLine})` : ''}:
-\`\`\`
-${body.slice(0, 12000)}
-\`\`\`
-
-Callers:
-${callers || '(none found)'}
-
-Callees:
-${callees || '(none found)'}
-
-Diff of this file:
-${fileDiff(st, input.file).slice(0, 20000) || '(file unchanged)'}
-
-Question: ${input.question}`
-  }
+  const d = st.index.find(input.symbol, input.file)
+  const at = (list: Def[]) => list.map((c) => `- ${c.file}:${c.startLine} ${c.name}`).join('\n') || '(none found)'
+  const first = prompts.fill(ownPrompts(st), 'ask', {
+    symbol: input.symbol, file: input.file, question: input.question, intent: intent(st),
+    where: d ? ` (${d.file}:${d.startLine}-${d.endLine})` : '',
+    code: d ? st.index.body(d).slice(0, 12000) : '(symbol not found by code intel)',
+    callers: at(d ? st.index.callers(d.name) : []), callees: at(d ? st.index.callees(d) : []),
+    diff: fileDiff(st, input.file).slice(0, 20000) || '(file unchanged)',
+  })
   try {
     const r = await interactive(st.cfg.agents.default, {
       tools: 'read', cwd: await readWorktree(st), persist: true, resume: row.session_id ?? undefined,
-      system: 'You answer a code reviewer. Be brief and concrete: plain words, short paragraphs or bullets, cite file:line. You can read the repo (it is checked out at the change). Never edit files.',
-      prompt,
+      system: first.system,
+      prompt: row.session_id ? input.question : first.prompt,
+      modelName: defaultModel(st.cfg, st.cfg.agents.default),
     })
     messages.push({ role: 'assistant', text: r.text, at: db.now() })
     save(r.sessionId)
@@ -559,25 +532,13 @@ export async function flow(key: string, question: string): Promise<Flow> {
   const st = await state(key)
   const { data } = await interactive<{ steps: { text: string; file: string; symbol: string }[] }>(st.cfg.agents.default, {
     tools: 'read', cwd: await readWorktree(st),
-    system: 'You trace runtime flow through code for a reviewer. Read the code to be sure. Never edit files.',
+    ...prompts.fill(ownPrompts(st), 'flow', { question, intent: intent(st), files: st.files.map((f) => f.path).join(', ') }),
+    modelName: defaultModel(st.cfg, st.cfg.agents.default),
     schema: {
       type: 'object', required: ['steps'],
       properties: { steps: { type: 'array', items: { type: 'object', required: ['text', 'file', 'symbol'],
         properties: { text: { type: 'string' }, file: { type: 'string' }, symbol: { type: 'string' } } } } },
     },
-    prompt: `Question: ${question}
-
-Answer as a short numbered path through the code (max 10 steps), in the order things run.
-Rules:
-- Every step cites file (repo-relative path) and symbol (the function/method/class name exactly as defined, no parentheses).
-- Each step must be called by an earlier step's symbol, or be a return to an earlier step.
-- text: one plain line, max 15 words, say what happens. No filler.
-- Prefer the code as changed by this change.
-
-Intent of the change:
-${intent(st)}
-
-Changed files: ${st.files.map((f) => f.path).join(', ')}`,
   })
   const steps = verifySteps(st.index, data.steps ?? [])
   const at = db.now()

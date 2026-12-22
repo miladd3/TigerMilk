@@ -7,6 +7,7 @@ import * as db from './db.ts'
 import * as git from './git.ts'
 import * as htmlcard from './htmlcard.ts'
 import * as pipeline from './pipeline.ts'
+import * as prompts from './prompts.ts'
 import * as repos from './repos.ts'
 import * as review from './review.ts'
 import * as usage from './usage.ts'
@@ -16,8 +17,8 @@ import { host } from './github.ts'
 import { HttpError } from './repos.ts'
 import { schedule } from './queue.ts'
 import { interactive, providers } from './agents/index.ts'
+import { defaultModel } from './agents/model.ts'
 import { LimitError } from './agents/types.ts'
-import { SPEC_CHAT_PROMPT } from './spec.ts'
 import { splitHtml, pageTitle } from '../shared/html.ts'
 import type {
   Decision, Discussion, DiscussionChecks, DiscussionDetail, DiscussionMessage, DiscussionStatus, FactoryConfig, HandoffDraft,
@@ -152,16 +153,7 @@ function saveCutOff(id: number) {
 
 // ---------------------------------------------------------------- talking
 
-const SYSTEM = `You are talking with the owner of this repository in a Factory discussion. Answer their question, look things up, try things out or change code, whatever they ask for. Be brief and concrete.
-You work in the discussion's own git worktree, on its own branch. Stay inside it. Only change files when they ask for a change. Do not commit, push, switch branches or open pull requests: the owner does that with a button. Before you finish, stop anything you started in the background.
-You can show an HTML page in your reply, as a card in the chat. Do it when they ask for a page, or when a diagram, chart or mock-up explains it better than text. Write the whole document in your reply, not in a file, as one block that starts with \`\`\`html on its own line, then <!doctype html>, and has a <title>. Rules for the page:
-- One self-contained document with inline <style> and <script>. The card is about 700px wide, or 360px on a phone.
-- The colors and fonts of the app are set as CSS variables, for light and dark: --bg, --surface, --text, --muted, --border, --accent, --red, --green, --yellow, --font, --mono. Use them, and leave the page background alone.
-- Let the content set the height: no vh units. Don't repeat the title as a big heading.
-To change a page, write the whole new page again. Show ordinary code samples as ordinary code blocks.`
-
-const STEERED = 'They stopped you to send a message; it is the last one below and it takes priority. Continue with it in mind and do not redo finished work.'
-const CONTINUE = 'You were interrupted before you finished answering. Continue where you stopped; do not redo finished work.'
+type Note = 'discussion-message' | 'discussion-continue'
 
 /** The talk so far, for an agent that has no memory of it. Pages are named, not repeated. */
 function transcript(list: MessageRow[], max = 30_000): string {
@@ -172,12 +164,13 @@ function transcript(list: MessageRow[], max = 30_000): string {
   return text.length > max ? `…${text.slice(-max)}` : text
 }
 
-function promptFor(id: number, hasSession: boolean, note?: string): { prompt: string; upTo: number } {
+function promptFor(id: number, hasSession: boolean, note?: Note): { prompt: string; upTo: number } {
   const all = messages(id)
   const open = all.filter((m) => m.role === 'you' && !m.answered)
   const before = all.filter((m) => m.answered)
   // A spec chat gets the spec at the start, and again when it changed since the last question.
   const taskId = row(id).task_id
+  const own = prompts.read(repos.byId(row(id).repo_id).path).set
   const spec = taskId ? pipeline.specForChat(taskId) : undefined
   const lastAsked = before.filter((m) => m.role === 'you').at(-1)?.at ?? ''
   return {
@@ -185,9 +178,9 @@ function promptFor(id: number, hasSession: boolean, note?: string): { prompt: st
     prompt: [
       spec && (!hasSession || spec.at > lastAsked) ? `The spec as it is now:\n${spec.text}` : '',
       !hasSession && transcript(before) ? `The discussion so far:\n${transcript(before)}\n\nWhat they say now:` : '',
-      note ?? '',
+      note ? prompts.text(own, note) : '',
       open.map((m) => m.text).join('\n\n'),
-    ].filter(Boolean).join('\n\n') || CONTINUE,
+    ].filter(Boolean).join('\n\n') || prompts.text(own, 'discussion-continue'),
   }
 }
 
@@ -211,11 +204,11 @@ async function ensureWorktree(id: number): Promise<string> {
 }
 
 /** Let the agent answer every open message. Never throws: problems end up in the discussion. */
-async function answer(id: number, note?: string): Promise<void> {
+async function answer(id: number, note?: Note): Promise<void> {
   const me: Turn = { abort: new AbortController() }
   turns.set(id, me)
   const mine = () => turns.get(id) === me
-  let again: string | true | undefined
+  let again: Note | true | undefined
   patch(id, { status: 'running', limit_until: null })
   try {
     await stopChecks(id)
@@ -228,9 +221,13 @@ async function answer(id: number, note?: string): Promise<void> {
         me.started = true
         const r = row(id)
         const p = promptFor(id, !!r.session_id, note)
+        const repoPath = repos.byId(r.repo_id).path
+        const cfg = await repos.config(repoPath)
+        const own = prompts.read(repoPath).set
         upTo = p.upTo
         await providers[r.agent].run({
-          cwd, persist: true, ...(r.task_id ? { tools: 'read', system: SPEC_CHAT_PROMPT } : { tools: 'discuss', system: SYSTEM }), prompt: p.prompt, resume: r.session_id ?? undefined, signal: me.abort.signal,
+          cwd, persist: true, tools: r.task_id ? 'read' : 'discuss', system: prompts.text(own, r.task_id ? 'spec-chat' : 'discussion'),
+          modelName: (r.task_id && r.agent === cfg.agents.spec && cfg.models.spec) || defaultModel(cfg, r.agent), prompt: p.prompt, resume: r.session_id ?? undefined, signal: me.abort.signal,
           onSession: (s) => { if (mine()) db.run('UPDATE discussions SET session_id = ? WHERE id = ?', s, id) },
           onDelta: (t) => { if (mine()) onDelta(id, t) },
           onLog: (kind, text) => {
@@ -251,7 +248,7 @@ async function answer(id: number, note?: string): Promise<void> {
     if (!mine()) return
     saveCutOff(id)
     const r = row(id)
-    if (me.steered) again = STEERED
+    if (me.steered) again = 'discussion-message'
     else if (e instanceof LimitError) {
       const until = me.started ? usage.pause(r.agent, e.resetAt) : (e.resetAt ?? Date.now() + env.limitBackoffMs)
       patch(id, { status: 'waiting_limit', limit_until: until })
@@ -281,7 +278,7 @@ function resumeAt(id: number, at: number) {
     timers.delete(id)
     if (db.get<Row>('SELECT * FROM discussions WHERE id = ?', id)?.status !== 'waiting_limit') return
     if (Date.now() < at) return resumeAt(id, at)
-    void answer(id, CONTINUE)
+    void answer(id, 'discussion-continue')
   }, Math.min(Math.max(0, at - Date.now()), 2 ** 31 - 1)))
 }
 
@@ -366,7 +363,7 @@ export function stop(id: number): Discussion {
 /** Go on after an error or a restart. */
 export function resume(id: number): Discussion {
   if (row(id).status !== 'interrupted' || turns.has(id)) throw new HttpError(409, 'there is nothing to continue')
-  void answer(id, CONTINUE)
+  void answer(id, 'discussion-continue')
   return toDiscussion(row(id))
 }
 
@@ -379,22 +376,13 @@ export async function draft(id: number, kind: unknown): Promise<HandoffDraft> {
   notSpecChat(id)
   const r = row(id)
   const files = r.worktree && existsSync(r.worktree) ? await git.worktreeChanges(r.worktree, r.base) : []
-  const ask = kind === 'pr'
-    ? `Write the title and description of the pull request for the code changed in this discussion.
-- title: what the change does, at most 70 characters.
-- body: Markdown. What changed and why, in a few sentences or a short list. Only what the discussion and the file list support.`
-    : `Write the task for a coding agent that will build what this discussion settled on. It has not seen the discussion and starts from the ${r.base} branch, without any code changed here.
-- title: what to build, at most 70 characters.
-- body: Markdown. The goal, the decisions made and why, what to leave out, and the files that matter. Short.`
+  const repoPath = repos.byId(r.repo_id).path
   const { data } = await interactive<HandoffDraft>(r.agent, {
-    cwd: repos.byId(r.repo_id).path, tools: 'none', schema: DRAFT_SCHEMA,
-    prompt: `${ask}
-
-Changed files:
-${files.map((f) => `- ${f.path} (${f.status}, +${f.additions} -${f.deletions})`).join('\n') || '(none)'}
-
-The discussion:
-${transcript(messages(id), 60_000)}`,
+    cwd: repoPath, tools: 'none', schema: DRAFT_SCHEMA, modelName: defaultModel(await repos.config(repoPath), r.agent),
+    prompt: prompts.text(prompts.read(repoPath).set, kind === 'pr' ? 'discussion-pr' : 'discussion-task', {
+      base: r.base, discussion: transcript(messages(id), 60_000),
+      files: files.map((f) => `- ${f.path} (${f.status}, +${f.additions} -${f.deletions})`).join('\n') || '(none)',
+    }),
   })
   if (typeof data?.title !== 'string' || typeof data.body !== 'string') throw new HttpError(502, 'the agent returned no draft; write it yourself')
   return { title: data.title.trim().slice(0, 200), body: data.body.trim() }

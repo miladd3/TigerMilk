@@ -6,7 +6,7 @@ import { dirname, join, matchesGlob } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 
-export type Kind = 'spec' | 'implement' | 'review' | 'overview' | 'labels' | 'flow' | 'ask' | 'discuss' | 'draft'
+export type Kind = 'spec' | 'implement' | 'review' | 'step' | 'overview' | 'labels' | 'flow' | 'ask' | 'discuss' | 'draft'
 export interface Step {
   kind: Kind
   /** Apply only to the nth call of this kind (1-based). Omit for every call. */
@@ -57,6 +57,7 @@ const prompt = readFileSync(0, 'utf8')
 const schemaText = flag('--json-schema') ?? ''
 const kind: Kind = schemaText.includes('touchMap') ? 'spec'
   : schemaText.includes('"status"') ? 'implement'
+  : prompt.startsWith('Your step is') ? 'step'
   : schemaText.includes('"pass"') ? 'review'
   : schemaText.includes('overall') ? 'overview'
   : schemaText.includes('"steps"') ? 'flow'
@@ -179,6 +180,12 @@ switch (kind) {
           { file: 'src/billing/feature.test.ts', line: 3, severity: 'minor', text: 'Only one case is tested' },
         ] }
         : { pass: true, summary: 'Matches the spec.', issues: [] }
+    break
+  case 'step':
+    if (step.writeFiles) write(step.writeFiles)
+    data = step.action === 'fail_review'
+      ? { pass: false, summary: 'Found a hardcoded key.', issues: [{ file: 'src/billing/feature.ts', line: 1, severity: 'blocker', text: 'Move the key out' }] }
+      : { pass: true, summary: 'Nothing to fix.', issues: [] }
     break
   case 'overview': {
     const files = [...prompt.matchAll(/^- (\S+) \(/gm)].map((m) => m[1])

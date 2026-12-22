@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import RunLog from './RunLog.vue'
+import SentPrompts from './SentPrompts.vue'
 import SpecPage from './SpecPage.vue'
 import SpecTalk from './SpecTalk.vue'
 import VerifyPanel from './VerifyPanel.vue'
-import { EFFECT_LABEL, clock } from '@/lib/format'
+import { EFFECT_LABEL, clock, stageLabel } from '@/lib/format'
 import { renderMarkdown } from '@/lib/markdown'
 import { specEdits } from '@/lib/spec'
 import type { TimelineItem } from '@/composables/useTimeline'
-import type { Approval, Run, RunEvent, RunStage } from '@shared/types'
+import type { Approval, Run, RunEvent } from '@shared/types'
 
 /** The task as one conversation: what the human said, what the agents said and did, the gates passed. */
 const props = defineProps<{
@@ -24,7 +25,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ toggleRun: [runId: number]; unlock: [path: string] }>()
 
-const STAGE: Record<RunStage, string> = { spec: 'Spec', implement: 'Build', verify: 'Checks' }
+const who = (r: Run) => (r.noAgent ? 'factory' : r.agent)
 function runStatus(r: Run): string {
   if (r.status === 'running') return 'working'
   if (r.status === 'queued') return r.attempt ? `retry ${r.attempt} queued` : 'queued'
@@ -98,9 +99,9 @@ function continues(i: number): boolean {
 
       <!-- a stage run starts -->
       <template v-else-if="it.kind === 'run'">
-        <span class="task-thread-who">{{ it.run.agent }} <time class="task-thread-time">{{ clock(Date.parse(it.at)) }}</time></span>
+        <span class="task-thread-who">{{ who(it.run) }} <time class="task-thread-time">{{ clock(Date.parse(it.at)) }}</time></span>
         <div class="task-thread-run">
-          <span class="task-thread-stage">{{ STAGE[it.run.stage] }}</span>
+          <span class="task-thread-stage">{{ stageLabel(it.run.stage) }}</span>
           <span class="task-thread-status" :class="`task-thread-status--${it.run.status}`">{{ runStatus(it.run) }}</span>
           <span v-if="it.run.tokens" class="task-thread-meta">{{ it.run.tokens.toLocaleString() }} tokens</span>
           <button
@@ -116,12 +117,13 @@ function continues(i: number): boolean {
             :events="logs.get(it.run.id)"
             :error="logErrors.get(it.run.id)"
           />
+          <SentPrompts v-if="openRuns.has(it.run.id) && !it.run.noAgent" class="task-thread-log" :run-id="it.run.id" />
         </div>
       </template>
 
       <!-- what an agent said -->
       <template v-else-if="it.kind === 'note'">
-        <span class="task-thread-who">{{ continues(i) ? '' : it.run.agent }}</span>
+        <span class="task-thread-who">{{ continues(i) ? '' : who(it.run) }}</span>
         <div v-if="it.event.kind === 'locked'" class="task-thread-locked" role="status">
           <p class="task-thread-text">
             The agent changed {{ it.event.text.split('\n').length === 1 ? 'a path' : 'paths' }} you locked. Factory put
@@ -199,7 +201,7 @@ function continues(i: number): boolean {
     </li>
 
     <li v-if="running" class="task-thread-item task-thread-item--working" aria-live="polite">
-      <span class="task-thread-who">{{ running.agent }}</span>
+      <span class="task-thread-who">{{ who(running) }}</span>
       <p class="task-thread-working">
         <span class="task-thread-pulse" aria-hidden="true" />
         <template v-if="running.status === 'queued'">Waiting for a free slot…</template>

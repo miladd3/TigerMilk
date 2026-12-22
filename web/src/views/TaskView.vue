@@ -22,7 +22,7 @@ const taskId = computed(() => Number(route.params.id))
 
 const {
   task, loadError, loading, stages, busy, actionError, mergeByHand,
-  start, approveSpec, retry, merge, remove, send, unlock, pickDraft, followUp,
+  start, approveSpec, passStep, retry, merge, remove, send, unlock, pickDraft, followUp,
   logs, logErrors, openRuns, toggleRun, notes, activity, changes,
 } = useTask(() => taskId.value)
 const timeline = useTimeline(task, notes)
@@ -150,9 +150,16 @@ async function doDelete() {
               />
             </template>
 
-            <section v-else-if="task.state === 'blocked'" class="task-view-gate task-view-gate--ask" aria-label="The agent has a question">
-              <span class="task-view-gate-label">The agent asks</span>
+            <section v-else-if="task.state === 'blocked'" class="task-view-gate task-view-gate--ask" :aria-label="task.blockedStep ? 'A step needs you' : 'The agent has a question'">
+              <span class="task-view-gate-label">{{ task.blockedStep ? `${task.blockedStep} stopped the task` : 'The agent asks' }}</span>
               <p class="task-view-question">{{ task.question || 'The agent stopped and needs input.' }}</p>
+              <template v-if="task.blockedStep">
+                <p class="task-view-gate-text">Say below what to do about it and the agent changes the code, or let the task go on as it is.</p>
+                <div class="task-view-buttons">
+                  <BaseButton class="task-view-button" :disabled="!!busy" @click="passStep">Go on without a fix</BaseButton>
+                </div>
+                <p v-if="errorFor('pass-step')" class="task-view-error" role="alert">{{ errorFor('pass-step') }}</p>
+              </template>
             </section>
 
             <section v-else-if="task.state === 'awaiting_review'" class="task-view-gate task-view-gate--you" aria-label="Review the code">

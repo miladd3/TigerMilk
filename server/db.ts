@@ -40,6 +40,11 @@ db.exec(`
     id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES runs(id),
     at TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL);
 
+  CREATE TABLE IF NOT EXISTS run_prompts (
+    id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES runs(id), at TEXT NOT NULL,
+    agent TEXT NOT NULL, model TEXT NOT NULL, system TEXT NOT NULL, prompt TEXT NOT NULL,
+    answer TEXT NOT NULL, resumed INTEGER NOT NULL);
+
   CREATE TABLE IF NOT EXISTS verify_reports (
     task_id INTEGER PRIMARY KEY REFERENCES tasks(id), report TEXT NOT NULL);
 
@@ -108,6 +113,11 @@ function addColumn(table: string, column: string, type: string) {
 }
 addColumn('tasks', 'parent_id', 'INTEGER')
 addColumn('tasks', 'discussion_id', 'INTEGER')
+/** The pipeline settings and prompts the task started with (JSON, pipeline.ts Setup). */
+addColumn('tasks', 'setup', 'TEXT')
+/** The stage (step:<name>) whose question blocks the task, when it is not the implementing agent's. */
+addColumn('tasks', 'blocked_step', 'TEXT')
+addColumn('runs', 'no_agent', 'INTEGER')
 /** Set on the chat about a task's spec: it only reads, and it is not in the list of discussions. */
 addColumn('discussions', 'task_id', 'INTEGER')
 /** The spec as the agent wrote it, before the human edited it on the page. */

@@ -16,9 +16,30 @@ export interface ImportanceRule {
   class: FileClass
 }
 
+/** A step of the repo's own, run after the code is written (SPEC §7.2). It has a prompt or a command. */
+export interface PipelineStep {
+  name: string
+  after: 'implement' | 'verify'
+  /** Path of the instructions, a Markdown file under .factory/. */
+  prompt?: string
+  command?: string
+  agent?: ProviderName
+  model?: string
+  /** edit: it may change files, and Factory commits what it changed. */
+  tools: 'read' | 'edit'
+  /** implement: back to the agent that writes the code, with what the step found. ask_me: the human decides. */
+  on_fail: 'implement' | 'ask_me'
+}
+
+export type SkippableStage = 'spec' | 'ai_review'
+
 export interface FactoryConfig {
   version: 1
   agents: { default: ProviderName; spec: ProviderName; implement: ProviderName; review: ProviderName }
+  /** Models by name, where factory.yaml sets one (`spec: { use: claude, model: opus }`). fast: labels and overview. */
+  models: { default?: string; spec?: string; implement?: string; review?: string; fast?: string }
+  steps: PipelineStep[]
+  skip: SkippableStage[]
   spec: { format: SpecFormat }
   limits: {
     max_parallel_runs: number
@@ -297,7 +318,8 @@ export interface VerifyReport {
   ok: boolean
 }
 
-export type RunStage = 'spec' | 'implement' | 'verify'
+/** step:<name> = a step of the repo's own. */
+export type RunStage = 'spec' | 'implement' | 'verify' | `step:${string}`
 export type RunStatus = 'queued' | 'running' | 'waiting_limit' | 'done' | 'failed' | 'cancelled'
 
 export interface Run {
@@ -305,6 +327,8 @@ export interface Run {
   taskId: number
   stage: RunStage
   agent: ProviderName
+  /** Only commands run: no agent takes part. */
+  noAgent?: boolean
   status: RunStatus
   sessionId?: string
   tokens: number
@@ -318,6 +342,20 @@ export interface Run {
   /** While running: the agent's latest step ("Bash npm test") and when anything last happened. */
   lastActivity?: string
   lastActivityAt?: string
+}
+
+/** Exactly what an agent got, for one start or resume of a run. */
+export interface SentPrompt {
+  id: number
+  at: string
+  agent: ProviderName
+  model: string
+  /** Added to the CLI's own instructions, which Factory can't see. */
+  system: string
+  prompt: string
+  /** JSON schema of the answer. */
+  answer: string
+  resumed: boolean
 }
 
 export interface RunEvent {
@@ -366,6 +404,8 @@ export interface Task {
   /** Set while an AI stage waits for the plan limit (epoch ms). */
   limitUntil?: number
   question?: string
+  /** The question comes from this step of the repo's own: the human can also let the task go on. */
+  blockedStep?: string
   error?: string
   /** Implement attempts used (real errors and failed verifies), for max_retries. */
   attempts: number

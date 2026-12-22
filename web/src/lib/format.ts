@@ -1,5 +1,5 @@
 // Small display helpers.
-import type { MessageEffect, TaskState } from '@shared/types'
+import type { MessageEffect, RunStage, TaskState } from '@shared/types'
 
 export function clock(ms: number): string {
   const d = new Date(ms)
@@ -51,3 +51,8 @@ export const EFFECT_LABEL: Record<MessageEffect, string> = {
 
 /** States where an agent is working on the task. */
 export const WORKING: TaskState[] = ['speccing', 'implementing', 'verifying']
+
+/** Name of a run's stage; a step of the repo's own goes by the name it has in factory.yaml. */
+export function stageLabel(stage: RunStage): string {
+  return stage === 'spec' ? 'Spec' : stage === 'implement' ? 'Build' : stage === 'verify' ? 'Checks' : stage.replace(/^step:/, '')
+}

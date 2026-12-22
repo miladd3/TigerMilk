@@ -141,7 +141,7 @@ export function createCodex(report: UsageReporter): Provider {
         const sandbox = req.tools === 'edit' || req.tools === 'discuss' ? 'workspace-write' : 'read-only'
         const threadParams = {
           cwd: req.cwd,
-          model: env.models.codex ?? null,
+          model: req.modelName ?? env.models.codex ?? null,
           approvalPolicy: 'never',
           sandbox,
           developerInstructions: req.system ?? null,

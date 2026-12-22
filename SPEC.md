@@ -310,6 +310,8 @@ git:
   branch_prefix: factory/
 ```
 
+`factory.yaml` and everything in `.factory/` are always important, so no rule can hide a change to the rules.
+
 **How a file gets classified:**
 
 ```mermaid
@@ -325,6 +327,31 @@ flowchart LR
     K --> H
     H --> Final[Final class]
 ```
+
+### 7.1 Prompts
+
+Every prompt is a Markdown file in [`server/prompts`](server/prompts/README.md). A repo replaces one with a file of the same name in `.factory/prompts/`. Only the answer formats are fixed, because code reads them. Each run keeps the exact text it sent, next to its log.
+
+### 7.2 Models, own steps, skipped stages
+
+```yaml
+agents:
+  spec: { use: claude, model: opus }   # or just: spec: claude
+  fast_model: haiku                    # labels and overview on the review page
+
+steps:                                 # run after the code is written
+  - name: security-check
+    after: implement                   # implement | verify
+    prompt: .factory/steps/security-check.md   # or  command: npm audit
+    tools: read                        # read | edit (edit only after implement)
+    on_fail: implement                 # implement: back to the agent | ask_me: you decide
+
+skip: [spec]                           # spec, ai_review
+```
+
+A step runs an agent with your instructions, or a command. When it finds something, the code goes back to the implementing agent (it counts as a retry), or the task stops and asks you. Without a spec there is no spec approval and there are no locks. The review and the merge can't be replaced.
+
+A task keeps the pipeline it started with; Retry takes the current one.
 
 ---
 
