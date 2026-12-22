@@ -112,7 +112,7 @@ function addColumn(table: string, column: string, type: string) {
 }
 addColumn('tasks', 'parent_id', 'INTEGER')
 addColumn('tasks', 'discussion_id', 'INTEGER')
-/** The pipeline settings and prompts the task started with (JSON, pipeline.ts Setup). */
+/** The pipeline settings and prompts the task started with (JSON, tasks/stages.ts Setup). */
 addColumn('tasks', 'setup', 'TEXT')
 /** The stage (step:<name>) whose question blocks the task, when it is not the implementing agent's. */
 addColumn('tasks', 'blocked_step', 'TEXT')
