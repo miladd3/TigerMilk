@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { tmp } from '../helpers.ts'
 
 process.env.FACTORY_DATA_DIR = tmp('factory-unit-')
-const { initCodeIntel, extractDefs, regexDefs, SymbolIndex } = await import('../../server/codeintel.ts')
+const { initCodeIntel, extractDefs, SymbolIndex } = await import('../../server/codeintel.ts')
 
 before(() => initCodeIntel())
 
@@ -64,12 +64,6 @@ fn validate(x: i32) {}
   const n = defs.find((d) => d.name === 'new')!
   assert.equal(n.kind, 'method')
   assert.ok(n.calls!.has('validate'))
-})
-
-test('regex fallback still finds definitions', () => {
-  const defs = regexDefs('src/geo.ts', TS)
-  assert.ok(defs.some((d) => d.name === 'square' && d.kind === 'function'))
-  assert.ok(defs.every((d) => d.calls === undefined))
 })
 
 test('the index finds who calls a function, and what it calls', () => {

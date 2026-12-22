@@ -16,8 +16,8 @@ export interface Job<T> {
   /** Background only: the repo's max_parallel_runs and reserve_for_review (0..100). */
   maxParallel?: number
   reserve?: number
-  /** Runs on an API key: the plan's pause and reserve don't apply. */
-  onApiKey?: boolean
+  /** Only runs commands: the plan's pause and reserve don't apply. */
+  noAgent?: boolean
   start: () => Promise<T>
 }
 
@@ -35,10 +35,10 @@ let timer: ReturnType<typeof setTimeout> | undefined
 
 /** Why a background job can't start now, or null if it can. */
 export function blockedReason(job: Job<unknown>): string | null {
-  const paused = job.onApiKey ? undefined : usage.pausedUntil(job.provider)
+  const paused = job.noAgent ? undefined : usage.pausedUntil(job.provider)
   if (paused) return `paused until ${new Date(paused).toISOString()}`
   if (total('background') >= (job.maxParallel ?? 2)) return 'all background slots busy'
-  if (!job.onApiKey) {
+  if (!job.noAgent) {
     const u = usage.utilization(job.provider)
     if (u && u.value >= (job.reserve ?? 85)) return `usage ${Math.round(u.value)}% is at the review reserve`
   }

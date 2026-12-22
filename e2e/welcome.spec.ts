@@ -11,7 +11,7 @@ test('set up a fresh server from the browser', async ({ page }, info) => {
   const s = await startServer({ FACTORY_SETUP: '1', FACTORY_PASSWORD: '', GITHUB_TOKEN: '', GH_TOKEN: '', FACTORY_GITHUB_API: gh.url, FAKE_CLAUDE_LOGGED_OUT: '1' })
   const shot = (n: string) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS_DIR ?? 'test-results/shots'}/${info.project.name}-${n}.png`, fullPage: true })
   try {
-    await page.goto(`${s.url}/board`)
+    await page.goto(`${s.url}/discussions`)
     await expect(page).toHaveURL(/\/welcome$/)
     await shot('welcome-1')
     await page.getByLabel('Setup code').fill('WRNG-CODE')
@@ -38,7 +38,7 @@ test('set up a fresh server from the browser', async ({ page }, info) => {
     await expect(page.getByLabel('Describe the task')).toBeVisible()
 
     await page.evaluate(() => localStorage.removeItem('factory.session'))
-    await page.goto(`${s.url}/board`)
+    await page.goto(`${s.url}/discussions`)
     await expect(page).toHaveURL(/\/login/)
     await shot('login')
     await page.getByLabel('Password').fill('nope')
@@ -46,7 +46,7 @@ test('set up a fresh server from the browser', async ({ page }, info) => {
     await expect(page.getByText('Wrong password.')).toBeVisible()
     await page.getByLabel('Password').fill('long enough')
     await page.getByRole('button', { name: 'Sign in' }).click()
-    await expect(page).toHaveURL(/\/board$/)
+    await expect(page).toHaveURL(/\/discussions$/)
   } finally {
     await s.stop()
     gh.close()

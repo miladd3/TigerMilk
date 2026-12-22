@@ -37,8 +37,6 @@ export const env = {
   maxDiscussions: Number(process.env.FACTORY_MAX_DISCUSSIONS ?? 2),
   /** Token budget of one plan window, used only to estimate usage when the CLI doesn't report it. */
   windowTokens: Number(process.env.FACTORY_WINDOW_TOKENS ?? 0) || undefined,
-  /** Optional API key for `on_limit: api_key`. Passed to the claude CLI, never stored. */
-  anthropicApiKey: process.env.FACTORY_ANTHROPIC_API_KEY || undefined,
   github: {
     api: (process.env.FACTORY_GITHUB_API ?? 'https://api.github.com').replace(/\/$/, ''),
     token: envToken ?? savedToken(),

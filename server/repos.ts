@@ -4,7 +4,7 @@ import { basename, join, resolve } from 'node:path'
 import * as db from './db.ts'
 import * as git from './git.ts'
 import * as prompts from './prompts.ts'
-import { DEFAULT_YAML, applyConfig, parseConfig, validate } from './config.ts'
+import { DEFAULT_YAML, parseConfig } from './config.ts'
 import type { ConfigDoc, FactoryConfig, Repo } from '../shared/types.ts'
 
 interface RepoRow { id: number; path: string; name: string; github: string | null; default_branch: string }
@@ -91,38 +91,16 @@ export async function config(repoPath: string): Promise<FactoryConfig> {
 }
 
 /**
- * Save factory.yaml from the editor: either raw YAML text or a config object from the form.
- * Invalid input is rejected with the list of problems; nothing is written.
+ * Save factory.yaml from the editor. Invalid input is rejected with the list of problems; nothing is written.
  */
-export async function saveConfig(repoId: number, input: { text?: string; config?: FactoryConfig; commit?: boolean }): Promise<ConfigDoc> {
+export async function saveConfig(repoId: number, input: { text?: string; commit?: boolean }): Promise<ConfigDoc> {
   const repo = byId(repoId)
-  let text: string
-  if (typeof input.text === 'string') {
-    text = input.text
-  } else if (input.config && typeof input.config === 'object') {
-    const check = validate(toYamlShape(input.config))
-    if (check.problems.length) throw new HttpError(400, check.problems.join('\n'))
-    text = applyConfig((await readConfig(repo.path)).text, check.config)
-  } else throw new HttpError(400, 'send text or config')
+  if (typeof input.text !== 'string') throw new HttpError(400, 'send the text of factory.yaml')
+  const text = input.text
   const { problems } = parseConfig(text)
   if (problems.length) throw new HttpError(400, problems.join('\n'))
   await writeFile(join(repo.path, 'factory.yaml'), text.endsWith('\n') ? text : text + '\n')
   // Nothing to commit (unchanged file) is fine, not an error.
   if (input.commit) await git.commitPath(repo.path, 'factory.yaml', 'factory: update factory.yaml')
   return readConfig(repo.path)
-}
-
-/** The FactoryConfig object in the shape validate() reads from YAML. */
-function toYamlShape(c: FactoryConfig): unknown {
-  const agent = (k: 'default' | 'spec' | 'implement' | 'review') => (c.models?.[k] ? { use: c.agents?.[k], model: c.models[k] } : c.agents?.[k])
-  return {
-    ...c,
-    agents: { default: agent('default'), spec: agent('spec'), implement: agent('implement'), review: agent('review'), fast_model: c.models?.fast },
-    limits: { ...c.limits, reserve_for_review: `${c.limits?.reserve_for_review}%` },
-    importance: [
-      ...(c.importance?.rules ?? []),
-      { default: c.importance?.default },
-      { ai_flags: c.importance?.ai_flags },
-    ],
-  }
 }

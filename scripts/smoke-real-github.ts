@@ -31,7 +31,7 @@ writeFiles(dir, {
   'src/math.test.js': "import { test } from 'node:test'\nimport assert from 'node:assert'\nimport { add } from './math.js'\n\ntest('add', () => assert.equal(add(1, 2), 3))\n",
   'factory.yaml': `version: 1
 agents: { default: claude, spec: claude, implement: claude, review: claude }
-limits: { max_parallel_runs: 2, reserve_for_review: 85%, on_limit: wait, api_key_monthly_cap: 0, max_retries: 1 }
+limits: { max_parallel_runs: 2, reserve_for_review: 85%, max_retries: 1 }
 importance:
   - path: "src/**/*.test.js"
     class: boring

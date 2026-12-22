@@ -45,8 +45,6 @@ export interface FactoryConfig {
     max_parallel_runs: number
     /** 0..100, background runs stop at this plan usage. */
     reserve_for_review: number
-    on_limit: 'wait' | 'switch_agent' | 'api_key'
-    api_key_monthly_cap: number
     max_retries: number
   }
   importance: { rules: ImportanceRule[]; default: FileClass; ai_flags: boolean }
@@ -280,11 +278,6 @@ export type TaskState =
   | 'done'
   | 'blocked'
   | 'failed'
-
-export const TASK_STATES: TaskState[] = [
-  'backlog', 'speccing', 'awaiting_spec_approval', 'implementing', 'verifying',
-  'awaiting_review', 'ready_to_merge', 'done', 'blocked', 'failed',
-]
 
 export interface TouchItem {
   /** Repo-relative path, or a glob for a locked path the human added. */
@@ -601,7 +594,6 @@ export interface ProviderUsage {
 export interface UsageReport {
   providers: ProviderUsage[]
   reserveForReview: number
-  apiKeySpendUsd: number
 }
 
 // ---------------------------------------------------------------- events (SSE)

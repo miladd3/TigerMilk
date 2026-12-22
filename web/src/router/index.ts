@@ -9,7 +9,7 @@ const router = createRouter({
     { path: '/', name: 'home', component: HomeView },
     { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue') },
     { path: '/welcome', name: 'welcome', component: () => import('@/views/WelcomeView.vue') },
-    { path: '/board', name: 'board', component: () => import('@/views/BoardView.vue') },
+    { path: '/board', redirect: '/' }, // the old board page
     { path: '/discussions', name: 'discussions', component: () => import('@/views/DiscussionsView.vue') },
     { path: '/discussions/:id', name: 'discussion', component: () => import('@/views/DiscussionView.vue') },
     { path: '/tasks/:id', name: 'task', component: () => import('@/views/TaskView.vue') },

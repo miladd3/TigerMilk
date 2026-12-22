@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseDocument } from 'yaml'
-import { DEFAULT_YAML, applyConfig, classify, parseConfig } from '../../server/config.ts'
+import { DEFAULT_YAML, classify, parseConfig } from '../../server/config.ts'
 
 test('default YAML parses with no problems', () => {
   const { config, problems } = parseConfig(DEFAULT_YAML)
@@ -45,6 +45,11 @@ gates:
   assert.match(problems.join('\n'), /agents.default/)
 })
 
+test('on_limit: older files that wait still work; the removed modes are reported', () => {
+  assert.deepEqual(parseConfig('limits: { on_limit: wait, api_key_monthly_cap: 20 }\n').problems, [])
+  for (const mode of ['switch_agent', 'api_key']) assert.match(parseConfig(`limits: { on_limit: ${mode} }\n`).problems[0], /limits\.on_limit/)
+})
+
 test('invalid YAML gives a problem, not an exception', () => {
   const { problems } = parseConfig('importance: [\n')
   assert.ok(problems[0].startsWith('YAML:'))
@@ -58,42 +63,19 @@ test('the SPEC §7 example form (ai_flags after the list) is not valid YAML; the
   assert.equal(config.importance.ai_flags, false)
 })
 
-test('applyConfig keeps comments and only changes what changed', () => {
-  const { config } = parseConfig(DEFAULT_YAML)
-  config.limits.max_parallel_runs = 4
-  config.gates.code_review = 'all'
-  config.verify.commands = ['npm test']
-  config.importance.rules = [{ path: '**/auth/**', class: 'important' }, { path: 'docs/**', class: 'boring' }]
-  const out = applyConfig(DEFAULT_YAML, config)
-  assert.match(out, /# background runs stop here/)
-  assert.match(out, /max_parallel_runs: 4/)
-  assert.match(out, /code_review: all/)
-  assert.match(out, /- npm test/)
-  const back = parseConfig(out)
-  assert.deepEqual(back.problems, [])
-  assert.deepEqual(back.config.importance.rules, config.importance.rules)
-  assert.equal(back.config.importance.ai_flags, true)
-})
-
-test('spec.format: html by default, md when set, saving keeps files that never mention it as they are', () => {
+test('spec.format: html by default, md when set', () => {
   assert.equal(parseConfig('version: 1\n').config.spec.format, 'html')
   const md = parseConfig('spec: { format: md }\n')
   assert.equal(md.config.spec.format, 'md')
   assert.deepEqual(parseConfig('spec: { format: pdf }\n').problems, ['spec.format: expected one of html, md, got "pdf"'])
-  const old = 'version: 1\nagents: { default: claude }\n'
-  assert.doesNotMatch(applyConfig(old, parseConfig(old).config), /format/)
-  assert.match(applyConfig(old, md.config), /spec:\n {2}format: md/)
 })
 
-test('agents: the long form names a model, and saving the form keeps it', () => {
+test('agents: the long form names a model', () => {
   const text = 'agents:\n  default: claude\n  spec: { use: claude, model: opus } # best\n  fast_model: haiku\nsteps:\n  - name: audit\n    command: npm audit\n'
   const { config, problems } = parseConfig(text)
   assert.deepEqual(problems, [])
   assert.equal(config.agents.spec, 'claude')
   assert.deepEqual(config.models, { spec: 'opus', fast: 'haiku' })
-  assert.match(applyConfig(text, config), /spec: \{ use: claude, model: opus \} # best/)
-  assert.match(applyConfig(text, config), /command: npm audit/)
-  assert.match(applyConfig(text, { ...config, agents: { ...config.agents, spec: 'codex' } }), /spec: codex/)
   assert.match(parseConfig('agents: { spec: { use: claude, model: "--x" } }').problems[0], /agents\.spec\.model/)
   assert.match(parseConfig('agents: { spec: { use: claude, modle: x } }').problems[0], /unknown key modle/)
 })

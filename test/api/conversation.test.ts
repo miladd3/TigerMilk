@@ -15,7 +15,7 @@ const PREVIEW_SERVER = `require('http').createServer((q, r) => r.end('preview of
 function yaml(extra = '') {
   return `version: 1
 agents: { default: claude, spec: claude, implement: claude, review: claude }
-limits: { max_parallel_runs: 2, reserve_for_review: 85%, on_limit: wait, api_key_monthly_cap: 0, max_retries: 2 }
+limits: { max_parallel_runs: 2, reserve_for_review: 85%, max_retries: 2 }
 importance:
   - path: "src/billing/**/*.test.*"
     class: boring

@@ -1,6 +1,6 @@
 // The spec at its gate: the page the agent wrote, sealed; questions about it; a new draft and going back.
 import { test, expect } from '@playwright/test'
-import { addRepoAndPick, createTask, expectNoSideScroll, expectTapTargets, fixture, isMobile } from './fixture.ts'
+import { addRepoAndPick, approveSpec, createTask, expectNoSideScroll, expectTapTargets, fixture, isMobile } from './fixture.ts'
 
 test('read the page, ask about it, change it, go back', async ({ page, context }, info) => {
   const shot = async (name: string) => {
@@ -58,7 +58,7 @@ test('read the page, ask about it, change it, go back', async ({ page, context }
   await expect(inside.getByText(/Draft two/)).toBeVisible()
 
   // Approved: the page and the questions stay on the spec card.
-  await page.getByRole('button', { name: 'Approve spec' }).click()
+  await approveSpec(page)
   await page.locator('.task-thread-spec > summary').click()
   await expect(page.locator('.task-thread-spec').getByText('How long does it wait?')).toBeVisible()
   await expect(inside.getByText(/Draft two/)).toBeVisible()

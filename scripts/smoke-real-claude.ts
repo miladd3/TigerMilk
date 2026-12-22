@@ -10,7 +10,7 @@ import type { FileNotes, Review, TaskDetail } from '../shared/types.ts'
 const repo = makeRepo({
   'factory.yaml': `version: 1
 agents: { default: claude, spec: claude, implement: claude, review: claude }
-limits: { max_parallel_runs: 1, reserve_for_review: 85%, on_limit: wait, api_key_monthly_cap: 0, max_retries: 1 }
+limits: { max_parallel_runs: 1, reserve_for_review: 85%, max_retries: 1 }
 importance:
   - path: "src/**"
     class: important

@@ -14,7 +14,7 @@ export interface StageItem {
   needsYou: boolean
 }
 
-export type TaskAction = 'start' | 'spec' | 'answer' | 'retry' | 'merge' | 'delete' | 'message' | 'unlock' | 'follow-up' | 'pass-step'
+export type TaskAction = 'start' | 'spec' | 'retry' | 'merge' | 'delete' | 'message' | 'unlock' | 'follow-up' | 'pass-step'
 
 /** The editable part of a spec (what the human sends back on the spec gate). */
 export type SpecDraft = Omit<TaskSpec, 'updatedAt'>
@@ -120,9 +120,6 @@ export function useTask(id: () => number) {
       busy.value = null
     }
   }
-  const requestSpecChanges = (comment: string) =>
-    act('spec', () => postJson(`${base()}/spec`, { decision: 'changes_requested', comment }))
-  const answer = (text: string) => act('answer', () => postJson(`${base()}/answer`, { answer: text }))
   /** Let the task go on past a step of the repo's own that stopped it. */
   const passStep = () => act('pass-step', () => postJson(`${base()}/pass-step`))
   const retry = () => act('retry', () => postJson(`${base()}/retry`))
@@ -247,7 +244,7 @@ export function useTask(id: () => number) {
   return {
     task, loadError, loading, stages,
     busy, actionError, mergeByHand,
-    load, start, approveSpec, requestSpecChanges, answer, passStep, retry, merge, remove, send, unlock, pickDraft, followUp,
+    load, start, approveSpec, passStep, retry, merge, remove, send, unlock, pickDraft, followUp,
     logs, logErrors, openRuns, toggleRun,
     notes, activity, changes,
   }

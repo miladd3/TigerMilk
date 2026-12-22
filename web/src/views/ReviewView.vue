@@ -142,7 +142,7 @@ function toggleClass() {
     <p v-if="loading" class="review-view-status">Opening review — computing diff and indexing symbols…</p>
     <div v-else-if="error" class="review-view-status review-view-status--error">
       <p>{{ error }}</p>
-      <RouterLink to="/">Back to the board</RouterLink>
+      <RouterLink to="/">Back to Home</RouterLink>
     </div>
 
     <template v-else-if="review">

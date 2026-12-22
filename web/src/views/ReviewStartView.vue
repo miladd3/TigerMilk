@@ -48,7 +48,8 @@ function openRecent(r: Recent) {
 onMounted(async () => {
   await loadRepos()
   recent.value = await getJson<Recent[]>('/reviews').catch(() => [])
-  repo.value = recent.value[0]?.repo ?? current.value?.path ?? ''
+  // Don't write over what was typed while this loaded.
+  repo.value ||= recent.value[0]?.repo ?? current.value?.path ?? ''
   if (repo.value) loadBranches()
 })
 </script>

@@ -19,7 +19,6 @@ async function toggleNotify() {
     <nav class="app-bar-nav">
       <RouterLink to="/" class="app-bar-link" exact-active-class="app-bar-link--active">Home</RouterLink>
       <RouterLink to="/discussions" class="app-bar-link" active-class="app-bar-link--active">Discussions</RouterLink>
-      <RouterLink to="/board" class="app-bar-link" active-class="app-bar-link--active">Board</RouterLink>
       <RouterLink to="/review/new" class="app-bar-link" active-class="app-bar-link--active">Review</RouterLink>
       <RouterLink v-if="settingsTo" :to="settingsTo" class="app-bar-link" active-class="app-bar-link--active">Settings</RouterLink>
     </nav>

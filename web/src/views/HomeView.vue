@@ -12,13 +12,16 @@ import { NEEDS_YOU, WORKING, splitPrompt } from '@/lib/format'
 // Home: say what to build, and see what waits for you (SPEC §2: the human steps in only where it matters).
 const router = useRouter()
 const { repos, current, load: loadRepos, select } = useRepos()
-const { tasks, create } = useTasks(ref(null), { all: true })
+const { tasks, error: loadError, create } = useTasks()
 
 const repoName = (id: number) => repos.value.find((r) => r.id === id)?.name
 const needsYou = computed(() => tasks.value.filter((t) => NEEDS_YOU.includes(t.state)))
 const working = computed(() => tasks.value.filter((t) => WORKING.includes(t.state)))
-const done = computed(() => tasks.value.filter((t) => t.state === 'done').slice(0, 5))
-const backlog = computed(() => tasks.value.filter((t) => t.state === 'backlog').slice(0, 5))
+const backlog = computed(() => tasks.value.filter((t) => t.state === 'backlog'))
+const done = computed(() => tasks.value.filter((t) => t.state === 'done'))
+const DONE_SHOWN = 5
+const allDone = ref(false)
+const doneShown = computed(() => (allDone.value ? done.value : done.value.slice(0, DONE_SHOWN)))
 /** Recent prompts in this repo, to start from again. */
 const recent = computed(() => tasks.value.filter((t) => t.repoId === current.value?.id).slice(0, 3).map((t) => t.title))
 
@@ -100,7 +103,7 @@ onMounted(loadRepos)
             <BaseButton type="submit" variant="primary" class="home-view-start" :disabled="busy || !prompt.trim()">Start</BaseButton>
           </div>
         </form>
-        <p v-if="error" class="home-view-error" role="alert">{{ error }}</p>
+        <p v-if="error || loadError" class="home-view-error" role="alert">{{ error ?? loadError }}</p>
 
         <div v-if="recent.length" class="home-view-recent" aria-label="Recent prompts">
           <button v-for="t in recent" :key="t" class="home-view-recent-item" type="button" @click="reuse(t)">{{ t }}</button>
@@ -114,7 +117,6 @@ onMounted(loadRepos)
         <section v-if="working.length" class="home-view-section" aria-labelledby="home-view-working">
           <h2 id="home-view-working" class="home-view-section-title">
             Working <span>{{ working.length }}</span>
-            <RouterLink to="/board" class="home-view-board">Board →</RouterLink>
           </h2>
           <TaskRow v-for="t in working" :key="t.id" :task="t" working :repo-name="repos.length > 1 ? repoName(t.repoId) : undefined" />
         </section>
@@ -126,10 +128,10 @@ onMounted(loadRepos)
 
         <section v-if="done.length" class="home-view-section" aria-labelledby="home-view-done">
           <h2 id="home-view-done" class="home-view-section-title">
-            Recently done
-            <RouterLink v-if="!working.length" to="/board" class="home-view-board">Board →</RouterLink>
+            Done <span>{{ done.length }}</span>
           </h2>
-          <TaskRow v-for="t in done" :key="t.id" :task="t" :repo-name="repos.length > 1 ? repoName(t.repoId) : undefined" />
+          <TaskRow v-for="t in doneShown" :key="t.id" :task="t" :repo-name="repos.length > 1 ? repoName(t.repoId) : undefined" />
+          <button v-if="done.length > doneShown.length" class="home-view-more" type="button" @click="allDone = true">Show all {{ done.length }}</button>
         </section>
       </template>
     </main>
@@ -205,7 +207,8 @@ onMounted(loadRepos)
   font-size: var(--text-sm);
   & span { font-weight: 400; color: var(--color-text-muted); }
 }
-.home-view-board { margin-left: auto; font-family: var(--font-ui); font-weight: 400; color: var(--color-text); }
+
+.home-view-more { min-height: 36px; padding: 0; border: none; background: none; color: var(--color-text); font-size: var(--text-sm); font-weight: 600; text-decoration: underline; cursor: pointer; }
 
 @media (max-width: 760px) {
   .home-view-main { padding: var(--space-6) var(--space-3); }
@@ -214,6 +217,5 @@ onMounted(loadRepos)
   .home-view-repo { min-height: 36px; flex: 1 1 100%; }
   .home-view-later, .home-view-start { flex: 1; justify-content: center; }
   .home-view-recent-item { min-height: 36px; }
-  .home-view-board { display: inline-flex; align-items: center; min-height: 36px; }
 }
 </style>

@@ -1,5 +1,5 @@
 // M2 + M3 against a real server process: pipeline stages, gates, worktrees, limit pause/resume,
-// on_limit modes, verify, PR creation on the fake GitHub, merge, restart recovery, config editing.
+// verify, PR creation on the fake GitHub, merge, restart recovery, config editing.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -11,7 +11,7 @@ import type { Review, Task, TaskDetail, ConfigDoc, RunEvent } from '../../shared
 const servers: TestServer[] = []
 after(() => Promise.all(servers.map((s) => s.stop())))
 
-function yaml(over: { verify?: string[]; onLimit?: string; maxRetries?: number; host?: string; review?: string; specGate?: boolean; codeReview?: string; reserve?: string } = {}) {
+function yaml(over: { verify?: string[]; maxRetries?: number; host?: string; review?: string; specGate?: boolean; codeReview?: string; reserve?: string } = {}) {
   return `version: 1
 agents:
   default: claude
@@ -21,8 +21,6 @@ agents:
 limits:
   max_parallel_runs: 2
   reserve_for_review: ${over.reserve ?? '85%'}
-  on_limit: ${over.onLimit ?? 'wait'}
-  api_key_monthly_cap: 5
   max_retries: ${over.maxRetries ?? 2}
 importance:
   - path: "src/billing/**/*.test.*"
@@ -243,28 +241,6 @@ test('local merge: merges into base when it is checked out and clean', async () 
   assert.match(git(repo, 'log', '-1', '--format=%s'), new RegExp(`Merge ${d.branch}`))
 })
 
-test('on_limit: switch_agent continues the stage on codex', async () => {
-  const { s, repoId } = await setup({ specGate: false, onLimit: 'switch_agent' })
-  s.script([{ kind: 'implement', nth: 1, action: 'limit', resetInMs: 60_000 }])
-  const t = await s.api<Task>('POST', '/api/tasks', { repoId, title: 'Switch', start: true })
-  const d = await until(s, t.id, 'awaiting_review')
-  const impl = s.calls().filter((c) => c.kind === 'implement')
-  assert.deepEqual(impl.map((c) => c.provider), ['claude', 'codex'])
-  assert.ok(d.runs.some((r) => r.agent === 'codex' && r.stage === 'implement' && r.status === 'done'))
-})
-
-test('on_limit: api_key continues on the key, and counts its cost', async () => {
-  const { s, repoId } = await setup({ specGate: false, onLimit: 'api_key' }, { FACTORY_ANTHROPIC_API_KEY: 'sk-test-not-real' })
-  s.script([{ kind: 'implement', nth: 1, action: 'limit', resetInMs: 60_000 }])
-  const t = await s.api<Task>('POST', '/api/tasks', { repoId, title: 'Key', start: true })
-  await until(s, t.id, 'awaiting_review')
-  const impl = s.calls().filter((c) => c.kind === 'implement')
-  assert.deepEqual(impl.map((c) => c.apiKey), [false, true])
-  assert.equal(impl[1].resume, impl[0].session)
-  assert.ok((await s.api('GET', '/api/usage')).apiKeySpendUsd > 0)
-  assert.ok(s.calls().filter((c) => c.kind !== 'implement').every((c) => !c.apiKey), 'plan runs never use the key')
-})
-
 test('reserve_for_review: background runs stop at the reserve, interactive calls still run', async () => {
   const { s, repo, repoId } = await setup({ specGate: false })
   s.control({ utilization: 0.9 })
@@ -298,17 +274,15 @@ test('a run interrupted by a restart is picked up again', async () => {
   assert.equal(d.runs[0].status, 'done')
 })
 
-test('factory.yaml editor: form save keeps comments, bad input is refused, commit is explicit', async () => {
+test('factory.yaml editor: a save writes the file, bad input is refused, commit is explicit', async () => {
   const { s, repo, repoId } = await setup()
   let doc = await s.api<ConfigDoc>('GET', `/api/repos/${repoId}/config`)
   assert.equal(doc.source, 'worktree')
   assert.equal(doc.gitStatus, '')
-  doc.config.limits.max_parallel_runs = 3
-  doc.config.verify.commands = ['npm test', 'npm run lint']
-  doc = await s.api<ConfigDoc>('PUT', `/api/repos/${repoId}/config`, { config: doc.config })
+  doc = await s.api<ConfigDoc>('PUT', `/api/repos/${repoId}/config`, { text: doc.text.replace('max_parallel_runs: 2', 'max_parallel_runs: 3 # more') })
   const text = readFileSync(join(repo, 'factory.yaml'), 'utf8')
-  assert.match(text, /max_parallel_runs: 3/)
-  assert.match(text, /- npm run lint/)
+  assert.match(text, /max_parallel_runs: 3 # more/)
+  assert.equal(doc.config.limits.max_parallel_runs, 3)
   assert.equal(doc.gitStatus, 'M', 'written, not committed')
 
   const bad = await s.raw('PUT', `/api/repos/${repoId}/config`, { text: 'gates:\n  code_review: sometimes\n' })

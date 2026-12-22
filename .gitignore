@@ -4,8 +4,5 @@ web/.vite/
 data/
 test-results/
 playwright-report/
-prototype/.demo/
-prototype/.factory/
-prototype/web/dist/
 *.log
 e2e/.fixture.json

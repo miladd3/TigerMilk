@@ -3,9 +3,7 @@ import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import AppBar from '@/components/AppBar.vue'
 import BaseButton from '@/components/BaseButton.vue'
-import ConfigForm from '@/components/ConfigForm.vue'
-import TabBar, { type TabItem } from '@/components/TabBar.vue'
-import { useConfig, type ConfigMode } from '@/composables/useConfig'
+import { useConfig } from '@/composables/useConfig'
 
 const route = useRoute()
 const id = computed(() => Number(route.params.id))
@@ -13,18 +11,8 @@ const id = computed(() => Number(route.params.id))
 const {
   repo, branches, doc, loading, loadError,
   github, defaultBranch, repoMessage, repoError, repoSaving, saveGithub, saveDefaultBranch,
-  mode, form, text, saving, saveProblems, saveMessage,
-  otherDirty, currentDirty, saveConfig, discard,
+  text, dirty, saving, saveProblems, saveMessage, saveConfig, discard,
 } = useConfig(id)
-
-const TABS: TabItem[] = [
-  { id: 'form', label: 'Form' },
-  { id: 'yaml', label: 'YAML' },
-]
-const modeModel = computed({
-  get: () => mode.value as string,
-  set: (v: string) => { mode.value = v as ConfigMode },
-})
 
 const SOURCE: Record<string, string> = {
   worktree: 'Read from the working tree',
@@ -42,7 +30,6 @@ const gitText = computed(() => {
   const s = doc.value?.gitStatus ?? ''
   return GIT_STATUS[s] ?? `Git status: ${s}`
 })
-const otherName = computed(() => (mode.value === 'form' ? 'YAML' : 'form'))
 </script>
 
 <template>
@@ -105,7 +92,6 @@ const otherName = computed(() => (mode.value === 'form' ? 'YAML' : 'form'))
         <section class="settings-view-section" aria-labelledby="settings-config-title">
           <header class="settings-view-section-header">
             <h2 id="settings-config-title" class="settings-view-section-title settings-view-name">factory.yaml</h2>
-            <TabBar v-model="modeModel" class="settings-view-mode" :tabs="TABS" />
           </header>
 
           <div class="settings-view-section-body">
@@ -122,12 +108,7 @@ const otherName = computed(() => (mode.value === 'form' ? 'YAML' : 'form'))
               </ul>
             </div>
 
-            <p v-if="otherDirty" class="settings-view-warn" role="status">
-              The {{ otherName }} view has unsaved changes. They are kept separately; saving here replaces them.
-            </p>
-
-            <ConfigForm v-if="mode === 'form' && form" v-model="form" />
-            <label v-else-if="mode === 'yaml'" class="settings-view-field">
+            <label class="settings-view-field">
               <span class="settings-view-label">YAML</span>
               <textarea
                 v-model="text"
@@ -149,7 +130,7 @@ const otherName = computed(() => (mode.value === 'form' ? 'YAML' : 'form'))
             <div class="settings-view-actions">
               <BaseButton variant="primary" :disabled="saving" @click="saveConfig(false)">Save</BaseButton>
               <BaseButton :disabled="saving" @click="saveConfig(true)">Save and commit</BaseButton>
-              <BaseButton v-if="currentDirty || otherDirty" variant="ghost" :disabled="saving" @click="discard">Discard changes</BaseButton>
+              <BaseButton v-if="dirty" variant="ghost" :disabled="saving" @click="discard">Discard changes</BaseButton>
               <span v-if="saveMessage" class="settings-view-ok" role="status">{{ saveMessage }}</span>
             </div>
           </div>
@@ -190,8 +171,6 @@ const otherName = computed(() => (mode.value === 'form' ? 'YAML' : 'form'))
   border-bottom: 1px solid var(--color-border);
 }
 .settings-view-section-title { margin: 0; font-size: var(--text-lg); font-weight: 700; }
-.settings-view-mode { min-width: 180px; }
-.settings-view-mode :deep(.tab-bar-tab) { min-height: 36px; }
 .settings-view-section-body {
   display: flex;
   flex-direction: column;
@@ -240,14 +219,6 @@ const otherName = computed(() => (mode.value === 'form' ? 'YAML' : 'form'))
 .settings-view-problems--error { color: var(--color-important); background: var(--color-important-soft); }
 .settings-view-problems-title { margin: 0 0 var(--space-1); font-weight: 600; }
 .settings-view-problems-list { margin: 0; padding-left: var(--space-4); }
-
-.settings-view-warn {
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border-left: 3px solid var(--color-warn);
-  background: var(--color-warn-soft);
-  font-size: var(--text-sm);
-}
 
 .settings-view-yaml {
   width: 100%;

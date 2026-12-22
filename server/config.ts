@@ -1,6 +1,6 @@
-// factory.yaml (SPEC §7): read, validate, classify files, and write edits back keeping comments.
+// factory.yaml (SPEC §7): read, validate and classify files.
 import { matchesGlob } from 'node:path'
-import { isMap, isSeq, parseDocument, YAMLSeq, type Document } from 'yaml'
+import { parseDocument } from 'yaml'
 import type { FactoryConfig, FileClass, ImportanceRule, PipelineStep, ProviderName } from '../shared/types.ts'
 
 export const DEFAULT_YAML = `version: 1
@@ -19,8 +19,6 @@ spec:
 limits:
   max_parallel_runs: 2
   reserve_for_review: 85%  # background runs stop here; the rest is for questions
-  on_limit: wait           # wait | switch_agent | api_key
-  api_key_monthly_cap: 20  # USD, only used when on_limit: api_key
   max_retries: 3           # for real errors; limit pauses don't count
 
 importance:                # first matching rule wins
@@ -75,7 +73,7 @@ function defaults(): FactoryConfig {
     steps: [],
     skip: [],
     spec: { format: 'html' },
-    limits: { max_parallel_runs: 2, reserve_for_review: 85, on_limit: 'wait', api_key_monthly_cap: 20, max_retries: 3 },
+    limits: { max_parallel_runs: 2, reserve_for_review: 85, max_retries: 3 },
     importance: {
       rules: [
         { path: '**/auth/**', class: 'important' },
@@ -93,8 +91,6 @@ function defaults(): FactoryConfig {
     preview: { command: null, path: '/' },
   }
 }
-
-export const DEFAULT_CONFIG: FactoryConfig = defaults()
 
 function oneOf<T extends string>(v: unknown, allowed: readonly T[], where: string, problems: string[]): T | undefined {
   if (v === undefined) return undefined
@@ -208,8 +204,8 @@ export function validate(raw: unknown): { config: FactoryConfig; problems: strin
   const l = r.limits ?? {}
   cfg.limits.max_parallel_runs = num(l.max_parallel_runs, 'limits.max_parallel_runs', problems, 1, 16) ?? cfg.limits.max_parallel_runs
   cfg.limits.reserve_for_review = percent(l.reserve_for_review, 'limits.reserve_for_review', problems) ?? cfg.limits.reserve_for_review
-  cfg.limits.on_limit = oneOf(l.on_limit, ['wait', 'switch_agent', 'api_key'] as const, 'limits.on_limit', problems) ?? cfg.limits.on_limit
-  cfg.limits.api_key_monthly_cap = num(l.api_key_monthly_cap, 'limits.api_key_monthly_cap', problems, 0, 100_000) ?? cfg.limits.api_key_monthly_cap
+  // Older files may still say on_limit: wait, which is what always happens now.
+  if (l.on_limit !== undefined && l.on_limit !== 'wait') problems.push('limits.on_limit: Factory now always waits for the plan limit to reset; remove this line')
   cfg.limits.max_retries = num(l.max_retries, 'limits.max_retries', problems, 0, 20) ?? cfg.limits.max_retries
 
   if (r.importance !== undefined) {
@@ -275,66 +271,6 @@ export function parseConfig(text: string | null): { config: FactoryConfig; probl
   const doc = parseDocument(text)
   if (doc.errors.length) return { config: defaults(), problems: doc.errors.map((e) => `YAML: ${e.message.split('\n')[0]}`) }
   return validate(doc.toJS())
-}
-
-/**
- * Write a config (from the form editor) into existing YAML text, keeping comments and key order where
- * the shape is unchanged. Returns the new text.
- */
-export function applyConfig(text: string, cfg: FactoryConfig): string {
-  const doc: Document = parseDocument(text || DEFAULT_YAML)
-  if (doc.errors.length || !isMap(doc.contents)) return stringifyFresh(cfg)
-  const set = (path: (string | number)[], value: unknown) => {
-    if (doc.getIn(path) !== value) doc.setIn(path, value)
-  }
-  set(['version'], 1)
-  for (const k of ['default', 'spec', 'implement', 'review'] as const) {
-    // The long form keeps its model, unless the agent changes: a model belongs to its agent.
-    if (!isMap(doc.getIn(['agents', k])) || cfg.agents[k] !== parseConfig(text).config.agents[k]) set(['agents', k], cfg.agents[k])
-  }
-  // Only written when it says something new, so saving the form leaves older files alone.
-  if (doc.hasIn(['spec', 'format']) || cfg.spec.format !== 'html') set(['spec', 'format'], cfg.spec.format)
-  set(['limits', 'max_parallel_runs'], cfg.limits.max_parallel_runs)
-  set(['limits', 'reserve_for_review'], `${cfg.limits.reserve_for_review}%`)
-  set(['limits', 'on_limit'], cfg.limits.on_limit)
-  set(['limits', 'api_key_monthly_cap'], cfg.limits.api_key_monthly_cap)
-  set(['limits', 'max_retries'], cfg.limits.max_retries)
-  set(['gates', 'spec_approval'], cfg.gates.spec_approval)
-  set(['gates', 'code_review'], cfg.gates.code_review)
-  set(['gates', 'merge'], 'human')
-  set(['git', 'host'], cfg.git.host)
-  set(['git', 'branch_prefix'], cfg.git.branch_prefix)
-
-  const commands = doc.createNode(cfg.verify.commands) as YAMLSeq
-  if (cfg.verify.commands.length === 0) commands.flow = true
-  doc.setIn(['verify', 'commands'], commands)
-
-  // Importance: rebuild the list, keeping comments of rules whose path is unchanged.
-  const old = doc.getIn(['importance'])
-  const oldItems = isSeq(old) ? (old.items as any[]) : []
-  const findOld = (pred: (js: Record<string, unknown>) => boolean) =>
-    oldItems.find((n) => isMap(n) && pred(n.toJSON() as Record<string, unknown>))
-  const seq = new YAMLSeq()
-  for (const r of cfg.importance.rules) {
-    const prev = findOld((js) => js.path === r.path)
-    if (prev) {
-      prev.set('class', r.class)
-      seq.items.push(prev)
-    } else seq.items.push(doc.createNode({ path: r.path, class: r.class }))
-  }
-  const def = findOld((js) => 'default' in js)
-  if (def) def.set('default', cfg.importance.default)
-  seq.items.push(def ?? doc.createNode({ default: cfg.importance.default }))
-  const flags = findOld((js) => 'ai_flags' in js)
-  if (flags) flags.set('ai_flags', cfg.importance.ai_flags)
-  seq.items.push(flags ?? doc.createNode({ ai_flags: cfg.importance.ai_flags }))
-  if (isSeq(old)) seq.commentBefore = old.commentBefore
-  doc.setIn(['importance'], seq)
-  return doc.toString()
-}
-
-function stringifyFresh(cfg: FactoryConfig): string {
-  return applyConfig(DEFAULT_YAML, cfg)
 }
 
 /** The files that steer Factory itself. */

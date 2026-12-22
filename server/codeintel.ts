@@ -1,5 +1,5 @@
 // Code intel (SPEC §10): definitions with line ranges and the calls inside each one.
-// tree-sitter (WASM) for TS/JS, Python and Rust; the prototype's regex scanner is the fallback.
+// tree-sitter (WASM) for TS/JS, Python and Rust. Other files have no definitions.
 // Queries were verified in docs/notes/tree-sitter-wasm.md.
 import { createRequire } from 'node:module'
 import ts from '@vscode/tree-sitter-wasm'
@@ -12,8 +12,8 @@ export interface Def {
   /** 1-based, inclusive */
   startLine: number
   endLine: number
-  /** Names called inside this definition. Undefined when only the regex fallback ran. */
-  calls?: Set<string>
+  /** Names called inside this definition. */
+  calls: Set<string>
 }
 
 export function languageOf(path: string): Language {
@@ -97,7 +97,7 @@ type Grammar = { parser: any; defs: any; calls: any }
 const grammars = new Map<string, Grammar>()
 let initDone: Promise<void> | undefined
 
-/** Load the grammars once. Failures leave the regex fallback in place. */
+/** Load the grammars once. Without one, Ask works but doesn't get callers and callees. */
 export function initCodeIntel(): Promise<void> {
   initDone ??= (async () => {
     const { Parser, Language: TSLanguage, Query } = ts as any
@@ -105,7 +105,7 @@ export function initCodeIntel(): Promise<void> {
     try {
       await Parser.init()
     } catch (e) {
-      console.warn('[codeintel] tree-sitter unavailable, using regex fallback:', (e as Error).message)
+      console.warn('[codeintel] tree-sitter unavailable:', (e as Error).message)
       return
     }
     const specs: [string, string, string, string][] = [
@@ -122,7 +122,7 @@ export function initCodeIntel(): Promise<void> {
         parser.setLanguage(lang)
         grammars.set(key, { parser, defs: new Query(lang, defs), calls: new Query(lang, calls) })
       } catch (e) {
-        console.warn(`[codeintel] ${key} grammar failed, using regex fallback:`, (e as Error).message)
+        console.warn(`[codeintel] ${key} grammar failed:`, (e as Error).message)
       }
     }
   })()
@@ -168,7 +168,7 @@ function treeSitterFile(g: Grammar, file: string, content: string): Def[] {
       const name = c.name === 'callee.macro' ? `${c.node.text}!` : c.node.text
       let inner: (typeof defs)[number] | undefined
       for (const d of defs) if (d.start <= at && at < d.end && (!inner || d.end - d.start < inner.end - inner.start)) inner = d
-      inner?.def.calls!.add(name)
+      inner?.def.calls.add(name)
     }
     return defs.map((d) => d.def)
   } finally {
@@ -176,119 +176,21 @@ function treeSitterFile(g: Grammar, file: string, content: string): Def[] {
   }
 }
 
-// ---------------------------------------------------------------- regex fallback (from the prototype)
-
-const ID = '([A-Za-z_$][\\w$]*)'
-const NOT_METHODS = new Set(['if', 'for', 'while', 'switch', 'catch', 'return', 'function', 'constructor', 'super', 'new', 'await', 'typeof'])
-const TS_PATTERNS: [RegExp, string][] = [
-  [new RegExp(`^\\s*(?:export\\s+)?(?:default\\s+)?(?:async\\s+)?function\\*?\\s+${ID}`), 'function'],
-  [new RegExp(`^\\s*(?:export\\s+)?(?:default\\s+)?(?:abstract\\s+)?class\\s+${ID}`), 'class'],
-  [new RegExp(`^\\s*(?:export\\s+)?(?:declare\\s+)?interface\\s+${ID}`), 'interface'],
-  [new RegExp(`^\\s*(?:export\\s+)?(?:declare\\s+)?type\\s+${ID}\\s*[=<]`), 'type'],
-  [new RegExp(`^\\s*(?:export\\s+)?(?:const\\s+)?enum\\s+${ID}`), 'enum'],
-  [new RegExp(`^(?:export\\s+)?(?:const|let|var)\\s+${ID}\\s*(?::[^=]+)?=`), 'const'],
-]
-const TS_METHOD = new RegExp(`^\\s+(?:(?:public|private|protected|static|async|readonly|override|get|set)\\s+)*${ID}\\s*(?:<[^>]*>)?\\s*\\(`)
-const PY_PATTERNS: [RegExp, string][] = [
-  [new RegExp(`^\\s*(?:async\\s+)?def\\s+${ID}`), 'function'],
-  [new RegExp(`^\\s*class\\s+${ID}`), 'class'],
-]
-const RS_PATTERNS: [RegExp, string][] = [
-  [new RegExp(`^\\s*(?:pub(?:\\([^)]*\\))?\\s+)?(?:const\\s+)?(?:async\\s+)?(?:unsafe\\s+)?(?:extern\\s+"\\w+"\\s+)?fn\\s+${ID}`), 'function'],
-  [new RegExp(`^\\s*(?:pub(?:\\([^)]*\\))?\\s+)?struct\\s+${ID}`), 'struct'],
-  [new RegExp(`^\\s*(?:pub(?:\\([^)]*\\))?\\s+)?enum\\s+${ID}`), 'enum'],
-  [new RegExp(`^\\s*(?:pub(?:\\([^)]*\\))?\\s+)?trait\\s+${ID}`), 'trait'],
-  [new RegExp(`^\\s*(?:pub(?:\\([^)]*\\))?\\s+)?(?:const|static)\\s+${ID}\\s*:`), 'const'],
-  [new RegExp(`^\\s*(?:pub(?:\\([^)]*\\))?\\s+)?type\\s+${ID}`), 'type'],
-]
-
-function stripNoise(line: string): string {
-  return line.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, '""').replace(/\/\/.*$/, '')
-}
-
-function braceEnd(lines: string[], start: number): number {
-  let depth = 0
-  let sawBlock = false
-  for (let i = start; i < lines.length; i++) {
-    const l = stripNoise(lines[i])
-    for (const ch of l) {
-      if (ch === '{' || ch === '(' || ch === '[') {
-        depth++
-        if (ch === '{') sawBlock = true
-      } else if (ch === '}' || ch === ')' || ch === ']') depth--
-    }
-    const t = l.trimEnd()
-    const continues = /[,=(:|&]$|=>$/.test(t) || t === ''
-    if (depth <= 0 && (sawBlock || !continues)) return i + 1
-  }
-  return lines.length
-}
-
-const indentOf = (line: string) => line.match(/^\s*/)![0].length
-
-function indentEnd(lines: string[], start: number): number {
-  const base = indentOf(lines[start])
-  let last = start
-  for (let i = start + 1; i < lines.length; i++) {
-    if (lines[i].trim() === '') continue
-    if (indentOf(lines[i]) <= base) break
-    last = i
-  }
-  return last + 1
-}
-
-export function regexDefs(file: string, content: string, lang = languageOf(file)): Def[] {
-  if (lang === 'text' || lang === 'yaml') return []
-  const lines = content.split('\n')
-  const defs: Def[] = []
-  const patterns = lang === 'python' ? PY_PATTERNS : lang === 'rust' ? RS_PATTERNS : TS_PATTERNS
-  const classRanges: [number, number][] = []
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-    let matched = false
-    for (const [re, kind] of patterns) {
-      const m = line.match(re)
-      if (!m) continue
-      let k = kind
-      if (k === 'const' && /=>|function\b/.test(line)) k = 'function'
-      const end = lang === 'python' ? indentEnd(lines, i) : braceEnd(lines, i)
-      defs.push({ name: m[1], kind: k, file, startLine: i + 1, endLine: end })
-      if (k === 'class') classRanges.push([i + 1, end])
-      matched = true
-      break
-    }
-    if (!matched && (lang === 'typescript' || lang === 'javascript')) {
-      const inClass = classRanges.some(([s, e]) => i + 1 > s && i + 1 < e)
-      const m = inClass && line.match(TS_METHOD)
-      if (m && !NOT_METHODS.has(m[1]) && /\{\s*$|\)\s*:\s*[^=]+\{\s*$/.test(stripNoise(line))) {
-        defs.push({ name: m[1], kind: 'method', file, startLine: i + 1, endLine: braceEnd(lines, i) })
-      }
-    }
-  }
-  return defs
-}
-
 // ---------------------------------------------------------------- public API
 
 export function extractDefs(file: string, content: string): Def[] {
   const g = grammarFor(file)
-  if (g) {
-    try {
-      return treeSitterFile(g, file, content)
-    } catch (e) {
-      console.warn(`[codeintel] parse failed for ${file}, using regex:`, (e as Error).message)
-    }
+  if (!g) return []
+  try {
+    return treeSitterFile(g, file, content)
+  } catch (e) {
+    console.warn(`[codeintel] parse failed for ${file}:`, (e as Error).message)
+    return []
   }
-  return regexDefs(file, content)
 }
 
 export function sliceLines(content: string, start: number, end: number): string {
   return content.split('\n').slice(start - 1, end).join('\n')
-}
-
-export function mentions(body: string, name: string): boolean {
-  const esc = name.replace(/[$]/g, '\\$')
-  return new RegExp(`(^|[^\\w$])${esc}($|[^\\w$])`).test(body)
 }
 
 /** Repo-wide definition index at one commit. */
@@ -321,7 +223,7 @@ export class SymbolIndex {
     for (const defs of this.byName.values()) {
       for (const d of defs) {
         if (d.name === name || d.kind === 'class' || d.kind === 'impl') continue
-        if (d.calls ? d.calls.has(name) : mentions(this.body(d), name)) out.push(d)
+        if (d.calls.has(name)) out.push(d)
         if (out.length >= limit) return out
       }
     }
@@ -331,8 +233,7 @@ export class SymbolIndex {
   /** Known definitions called by `d` (approximate callees). */
   callees(d: Def, limit = 12): Def[] {
     const out: Def[] = []
-    const names = d.calls ? [...d.calls] : [...this.byName.keys()].filter((n) => n !== d.name && n.length >= 3 && mentions(this.body(d), n))
-    for (const name of names) {
+    for (const name of d.calls) {
       const def = this.byName.get(name)?.[0]
       if (def && def !== d) out.push(def)
       if (out.length >= limit) break

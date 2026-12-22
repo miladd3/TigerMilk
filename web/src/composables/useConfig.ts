@@ -1,18 +1,13 @@
 import { computed, ref, watch, type Ref } from 'vue'
 import { getJson, HttpError, patchJson, putJson } from '@/lib/http'
-import type { ConfigDoc, FactoryConfig, Repo } from '@shared/types'
-
-export type ConfigMode = 'form' | 'yaml'
-
-const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+import type { ConfigDoc, Repo } from '@shared/types'
 
 function messageLines(e: unknown): string[] {
   const msg = e instanceof Error ? e.message : String(e)
   return msg.split('\n').map((l) => l.trim()).filter(Boolean)
 }
 
-/** One repo's details and its factory.yaml, edited as a form or as raw YAML (SPEC §7). */
+/** One repo's details and its factory.yaml, edited as YAML (SPEC §7). */
 export function useConfig(repoId: Ref<number>) {
   const repo = ref<Repo | null>(null)
   const branches = ref<string[]>([])
@@ -27,23 +22,15 @@ export function useConfig(repoId: Ref<number>) {
   const repoError = ref<string | null>(null)
   const repoSaving = ref(false)
 
-  // factory.yaml drafts: the form and the YAML text are kept separately until saved.
-  const mode = ref<ConfigMode>('form')
-  const form = ref<FactoryConfig | null>(null)
   const text = ref('')
   const saving = ref(false)
   const saveProblems = ref<string[]>([])
   const saveMessage = ref<string | null>(null)
 
-  const formDirty = computed(() => !!doc.value && !!form.value && !same(form.value, doc.value.config))
-  const textDirty = computed(() => !!doc.value && text.value !== doc.value.text)
-  /** The view that is not shown has edits that a save from the shown view would discard. */
-  const otherDirty = computed(() => (mode.value === 'form' ? textDirty.value : formDirty.value))
-  const currentDirty = computed(() => (mode.value === 'form' ? formDirty.value : textDirty.value))
+  const dirty = computed(() => !!doc.value && text.value !== doc.value.text)
 
   function applyDoc(d: ConfigDoc) {
     doc.value = d
-    form.value = clone(d.config)
     text.value = d.text
   }
 
@@ -96,8 +83,7 @@ export function useConfig(repoId: Ref<number>) {
     saveProblems.value = []
     saveMessage.value = null
     try {
-      const body = mode.value === 'form' ? { config: form.value, commit } : { text: text.value, commit }
-      const d = await putJson<ConfigDoc>(`/repos/${repoId.value}/config`, body)
+      const d = await putJson<ConfigDoc>(`/repos/${repoId.value}/config`, { text: text.value, commit })
       applyDoc(d)
       saveMessage.value = commit ? 'Saved and committed' : 'Saved'
     } catch (e) {
@@ -107,7 +93,7 @@ export function useConfig(repoId: Ref<number>) {
     }
   }
 
-  /** Throw away the drafts in both views. */
+  /** Throw away the edits. */
   function discard() {
     if (doc.value) applyDoc(doc.value)
     saveProblems.value = []
@@ -115,14 +101,12 @@ export function useConfig(repoId: Ref<number>) {
   }
 
   // A new edit hides the last "Saved" line.
-  watch([form, text], () => { if (currentDirty.value) saveMessage.value = null }, { deep: true })
+  watch(text, () => { if (dirty.value) saveMessage.value = null })
   watch(repoId, load, { immediate: true })
 
   return {
     repo, branches, doc, loading, loadError,
     github, defaultBranch, repoMessage, repoError, repoSaving, saveGithub, saveDefaultBranch,
-    mode, form, text, saving, saveProblems, saveMessage,
-    formDirty, textDirty, otherDirty, currentDirty,
-    saveConfig, discard, load,
+    text, dirty, saving, saveProblems, saveMessage, saveConfig, discard,
   }
 }

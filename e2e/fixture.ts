@@ -51,3 +51,14 @@ export async function pointAt(page: Page, line: Locator, mobile: boolean) {
   const box = (await line.boundingBox())!
   await page.mouse.move(box.x + 120, box.y + box.height / 2)
 }
+
+/**
+ * Scroll to something below the spec's page, then click it. A click that has to scroll past that page
+ * (an iframe) itself gets lost in Chromium, because the frame is still under the pointer.
+ */
+export async function scrollAndClick(target: Locator) {
+  await target.scrollIntoViewIfNeeded()
+  await target.click()
+}
+
+export const approveSpec = (page: Page, name = 'Approve spec') => scrollAndClick(page.getByRole('button', { name }))

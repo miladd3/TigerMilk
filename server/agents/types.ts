@@ -19,8 +19,6 @@ export interface AgentRequest {
   system?: string
   /** Keep the session on disk so a later call can resume it. */
   persist?: boolean
-  /** claude only: run on this API key instead of the logged-in plan (on_limit: api_key). */
-  apiKey?: string
   signal?: AbortSignal
   onLog?: (kind: 'text' | 'tool' | 'status', text: string) => void
   /** Pieces of a text as it is written; the whole text still arrives through onLog. */
