@@ -206,7 +206,7 @@ install_app() {
     tmp=$(mktemp)
     fetch "https://github.com/$REPO/archive/${FACTORY_REF:-main}.tar.gz" >"$tmp" && tar -xzf "$tmp" -C "$new" --strip-components=1 || die "Could not download Factory."
     # GitHub writes the commit into the archive. Factory compares it with main to notice a new version.
-    printf 'FACTORY_VERSION=%s\n' "$(gzip -dc "$tmp" | git get-tar-commit-id)" >"$new/version.env"
+    printf 'FACTORY_VERSION=%s\n' "$(gzip -dc "$tmp" 2>/dev/null | git get-tar-commit-id)" >"$new/version.env"
     rm -f "$tmp"
   fi
   step "Building Factory (a minute or two)"
