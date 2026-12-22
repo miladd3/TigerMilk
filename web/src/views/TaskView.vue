@@ -6,6 +6,8 @@ import BaseButton from '@/components/BaseButton.vue'
 import StageStrip from '@/components/StageStrip.vue'
 import TaskThread from '@/components/TaskThread.vue'
 import SpecEditor from '@/components/SpecEditor.vue'
+import SpecPage from '@/components/SpecPage.vue'
+import SpecTalk from '@/components/SpecTalk.vue'
 import TaskComposer from '@/components/TaskComposer.vue'
 import ContinueCard from '@/components/ContinueCard.vue'
 import TaskSide from '@/components/TaskSide.vue'
@@ -20,7 +22,7 @@ const taskId = computed(() => Number(route.params.id))
 
 const {
   task, loadError, loading, stages, busy, actionError, mergeByHand,
-  start, approveSpec, retry, merge, remove, send, unlock, followUp,
+  start, approveSpec, retry, merge, remove, send, unlock, pickDraft, followUp,
   logs, logErrors, openRuns, toggleRun, notes, activity, changes,
 } = useTask(() => taskId.value)
 const timeline = useTimeline(task, notes)
@@ -36,6 +38,13 @@ function resetDraft() {
 }
 watch(() => [task.value?.id, task.value?.spec?.updatedAt, task.value?.state], resetDraft, { immediate: true })
 const draftEdited = computed(() => !!draft.value && !!task.value?.spec && specEdits(task.value.spec, draft.value).length > 0)
+/** The page explains the goal and the checklist: say so when the human's edits left it behind. */
+const pageStale = computed(() => {
+  const s = task.value?.spec
+  if (!s || !draft.value) return false
+  return !!task.value?.specPage && (task.value.specPage.stale || specEdits({ ...s, touchMap: [] }, { ...draft.value, touchMap: [] }).length > 0)
+})
+const refreshPage = () => onSend('Update the page to match my edits to the goal and the checklist. Change nothing else.', () => {})
 
 const confirmDelete = ref(false)
 watch(() => task.value?.state, () => { confirmDelete.value = false })
@@ -100,6 +109,7 @@ async function doDelete() {
               :logs="logs"
               :log-errors="logErrors"
               :locked-paths="lockedPaths"
+              :task="task"
               @toggle-run="toggleRun"
               @unlock="unlock"
             />
@@ -118,8 +128,26 @@ async function doDelete() {
             </section>
 
             <template v-else-if="task.state === 'awaiting_spec_approval' && task.spec && draft">
+              <SpecPage
+                :page="task.specPage"
+                :drafts="task.specDrafts"
+                :title="task.title"
+                :stale="pageStale"
+                :disabled="!!busy"
+                editable
+                @pick="pickDraft"
+                @refresh="refreshPage"
+              />
               <SpecEditor v-model="draft" :spec="task.spec" :disabled="!!busy" @approve="onApprove" @reset="resetDraft" />
               <p v-if="errorFor('spec')" class="task-view-error" role="alert">{{ errorFor('spec') }}</p>
+              <SpecTalk
+                :task-id="task.id"
+                :chat-id="task.specChatId ?? 0"
+                :changing="!!busy"
+                :change-error="errorFor('message')"
+                can-change
+                @change="onSend"
+              />
             </template>
 
             <section v-else-if="task.state === 'blocked'" class="task-view-gate task-view-gate--ask" aria-label="The agent has a question">

@@ -138,7 +138,7 @@ export function createCodex(report: UsageReporter): Provider {
       const rpc = startServer(req.cwd, req.signal)
       try {
         await handshake(rpc)
-        const sandbox = req.tools === 'edit' ? 'workspace-write' : 'read-only'
+        const sandbox = req.tools === 'edit' || req.tools === 'discuss' ? 'workspace-write' : 'read-only'
         const threadParams = {
           cwd: req.cwd,
           model: env.models.codex ?? null,
@@ -169,6 +169,8 @@ export function createCodex(report: UsageReporter): Provider {
                 if (!req.schema || !/^\s*[{[]/.test(it.text)) req.onLog?.('text', it.text)
               } else if (it.type === 'commandExecution') req.onLog?.('tool', `Bash ${String(it.command ?? '').slice(0, 200)}`)
               else if (it.type === 'fileChange') req.onLog?.('tool', `Edit ${(it.changes ?? []).map((c: any) => c.path).join(', ')}`)
+            } else if (method === 'item/agentMessage/delta') {
+              if (typeof p.delta === 'string') req.onDelta?.(p.delta)
             } else if (method === 'thread/tokenUsage/updated') {
               // `last` is this turn; `total` would count a resumed thread's earlier turns again.
               tokens += p.tokenUsage?.last?.totalTokens ?? 0

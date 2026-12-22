@@ -131,11 +131,23 @@ Any AI stage (Speccing, Implementing, Verifying) can also be **Waiting for limit
 
 ### 5.3 What the spec contains
 
-The spec is short. It exists so a human can catch a wrong direction **before** code is written.
+The spec is short. It exists so a human can catch a wrong direction **before** code is written. It has two parts, written together by the spec agent.
+
+**The page** explains the change: what will be different, how it will work, what was decided and what could go wrong, readable in under 3 minutes, with a diagram when a flow, a state or a structure changes. `spec.format` in `factory.yaml` picks HTML (default) or Markdown. An HTML page is shown in the sealed card of §6.5 with a stricter rule: none of its scripts run and it loads nothing.
+
+**The contract** is data, because the build, the locks, the checks and the review use it:
 
 - **Goal**: one or two sentences.
 - **Acceptance criteria**: a checklist.
 - **Touch map**: the files and modules the agent expects to change, each tagged **important** or **boring** by the rules (§7).
+
+At the gate you can:
+
+- **Ask** about the spec in a chat (§6.5, read only). Answers don't change the spec.
+- **Change** it by saying what to change. The agent rewrites both parts together from the current draft, your edits and the chat. Every draft is kept and you can go back to one.
+- **Edit** the contract by hand and lock paths. The page then says it is older than your edits.
+
+The build gets the contract and the page. Where they differ, the contract wins.
 
 Example touch map:
 
@@ -234,6 +246,18 @@ sequenceDiagram
 
 ---
 
+### 6.5 Discussions
+
+A place to talk to an agent (`claude` or `codex`) about a repository without starting a task. It ends in a pull request, a task, or just an answer.
+
+- Each discussion has one agent session and its own git worktree and branch. The agent can read, run and change code there, and look things up on the web. It never commits or pushes.
+- Replies show while they are written. A message sent meanwhile stops the agent and is answered in the same session. At the plan limit a discussion waits and goes on like a task (§8.2).
+- **HTML card**: a reply can hold a whole HTML page. It shows as a card in the chat, with Full screen and New tab. The page is sealed: it runs its own scripts, but has its own origin (CSP `sandbox`), so it can't read Factory's storage or call its API.
+- **Open PR**: the agent drafts title and description, you edit them, and Factory commits, pushes and opens it. Then the verify commands run and the review (§6) opens. Merge in Factory needs passed checks and your approval. Request changes goes to the discussion's agent.
+- **Make a task**: the agent drafts it from the talk, you edit it, and it starts in the pipeline (§5) with its own branch. Code changed in the discussion is not carried over.
+
+---
+
 ## 7. Configuration: `factory.yaml`
 
 This file lives in the repo and is reviewed like code. The UI reads and edits the same file.
@@ -246,6 +270,9 @@ agents:
   spec: claude
   implement: claude
   review: codex            # a second opinion from a different model
+
+spec:
+  format: html             # html (a page with diagrams) | md
 
 limits:
   max_parallel_runs: 2

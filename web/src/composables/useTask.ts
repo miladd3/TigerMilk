@@ -105,6 +105,7 @@ export function useTask(id: () => number) {
   const approveSpec = (spec?: SpecDraft) => act('spec', () => postJson(`${base()}/spec`, { decision: 'approved', spec }))
   /** Type on the task: what it does depends on the state (see MessageEffect). */
   const send = (text: string, spec?: SpecDraft) => act('message', () => postJson(`${base()}/messages`, { text, spec }))
+  const pickDraft = (n: number) => act('spec', () => postJson(`${base()}/spec/draft`, { n }))
   const unlock = (path: string) => act('unlock', () => postJson(`${base()}/unlock`, { path }))
   async function followUp(input: { text: string; picks: number[]; start: boolean }): Promise<Task | null> {
     busy.value = 'follow-up'
@@ -243,7 +244,7 @@ export function useTask(id: () => number) {
   return {
     task, loadError, loading, stages,
     busy, actionError, mergeByHand,
-    load, start, approveSpec, requestSpecChanges, answer, retry, merge, remove, send, unlock, followUp,
+    load, start, approveSpec, requestSpecChanges, answer, retry, merge, remove, send, unlock, pickDraft, followUp,
     logs, logErrors, openRuns, toggleRun,
     notes, activity, changes,
   }

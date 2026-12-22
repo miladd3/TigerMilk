@@ -8,6 +8,8 @@ import * as connect from './connect.ts'
 import * as review from './review.ts'
 import * as repos from './repos.ts'
 import * as pipeline from './pipeline.ts'
+import * as discussions from './discussions.ts'
+import * as htmlcard from './htmlcard.ts'
 import * as preview from './preview.ts'
 import * as usage from './usage.ts'
 import * as queue from './queue.ts'
@@ -79,10 +81,15 @@ route('GET', '/api/repos/:id/branches', async (p) => review.branches(repos.byId(
 route('GET', '/api/tasks', (_, q) => pipeline.list(q.get('repo') ? int(q.get('repo')) : undefined))
 route('POST', '/api/tasks', (_, __, b) => pipeline.create(b))
 route('GET', '/api/tasks/:id', (p) => pipeline.detail(int(p.id)))
-route('DELETE', '/api/tasks/:id', async (p) => (await pipeline.remove(int(p.id)), { ok: true }))
+route('DELETE', '/api/tasks/:id', async (p) => {
+  await discussions.removeSpecChat(int(p.id))
+  await pipeline.remove(int(p.id))
+  return { ok: true }
+})
 route('POST', '/api/tasks/:id/start', (p) => pipeline.start(int(p.id)))
 route('POST', '/api/tasks/:id/spec', (p, _, b) => pipeline.specDecision(int(p.id), b.decision, b.comment, b.spec))
 route('POST', '/api/tasks/:id/spec/draft', (p, _, b) => pipeline.pickDraft(int(p.id), int(b.n)))
+route('POST', '/api/tasks/:id/spec/ask', (p, _, b) => discussions.askSpec(int(p.id), b.text))
 route('POST', '/api/tasks/:id/messages', (p, _, b) => pipeline.message(int(p.id), b.text, b.spec))
 route('POST', '/api/tasks/:id/unlock', (p, _, b) => pipeline.unlock(int(p.id), b.path))
 route('POST', '/api/tasks/:id/follow-up', (p, _, b) => pipeline.followUp(int(p.id), b))
@@ -105,6 +112,20 @@ route('POST', '/api/tasks/:id/answer', (p, _, b) => pipeline.answer(int(p.id), b
 route('POST', '/api/tasks/:id/retry', (p) => pipeline.retry(int(p.id)))
 route('POST', '/api/tasks/:id/merge', (p, _, b) => pipeline.merge(int(p.id), b))
 route('GET', '/api/runs/:id/events', (p, q) => pipeline.runEvents(int(p.id), Number(q.get('after') ?? 0)))
+
+// discussions
+route('GET', '/api/discussions', () => discussions.list())
+route('POST', '/api/discussions', (_, __, b) => discussions.create(b))
+route('GET', '/api/discussions/:id', (p) => discussions.detail(int(p.id)))
+route('DELETE', '/api/discussions/:id', async (p) => (await discussions.remove(int(p.id)), { ok: true }))
+route('POST', '/api/discussions/:id/messages', (p, _, b) => discussions.send(int(p.id), b.text))
+route('POST', '/api/discussions/:id/stop', (p) => discussions.stop(int(p.id)))
+route('POST', '/api/discussions/:id/continue', (p) => discussions.resume(int(p.id)))
+route('POST', '/api/discussions/:id/draft', (p, _, b) => discussions.draft(int(p.id), b.kind))
+route('POST', '/api/discussions/:id/pr', (p, _, b) => discussions.openPull(int(p.id), b))
+route('POST', '/api/discussions/:id/checks', (p) => discussions.recheck(int(p.id)))
+route('POST', '/api/discussions/:id/merge', (p) => discussions.merge(int(p.id)))
+route('POST', '/api/discussions/:id/task', (p, _, b) => discussions.makeTask(int(p.id), b))
 
 // connecting a fresh server (welcome page)
 route('GET', '/api/connect', () => connect.status())
@@ -173,13 +194,14 @@ const HOST_OK = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|\d+\.\d+\.\d+\.\d+|\[[0-
  * Cross-site protection. Writes must be JSON (a cross-site form or text/plain POST can't send that without a
  * CORS preflight, which we never answer), and a browser Origin must match the Host. Without a password, only
  * host names that DNS rebinding can't spoof are accepted: IP addresses, localhost, Tailscale names and
- * FACTORY_ALLOWED_HOSTS.
+ * FACTORY_ALLOWED_HOSTS. "Origin: null" is a sandboxed page, such as an HTML card an agent wrote: never let it in.
  */
 function crossSiteProblem(req: IncomingMessage): string | null {
   const host = (req.headers.host ?? '').replace(/:\d+$/, '')
   if (!auth.required() && !HOST_OK.test(host) && !env.allowedHosts.includes(host.toLowerCase())) return `host ${host} not allowed (set FACTORY_PASSWORD or FACTORY_ALLOWED_HOSTS)`
   const origin = req.headers.origin
-  if (origin && origin !== 'null') {
+  if (origin === 'null') return 'cross-site request refused'
+  if (origin) {
     try {
       if (new URL(origin).host !== req.headers.host) return 'cross-site request refused'
     } catch {
@@ -223,6 +245,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   const problem = crossSiteProblem(req)
   if (problem) return send(res, 403, { error: problem })
   const url = new URL(req.url ?? '/', 'http://x')
+  const card = url.pathname.match(htmlcard.PATH)
+  if (card) return htmlcard.serve(card[1], res)
   // The UI's own files hold no data, and the login page needs them.
   if (!url.pathname.startsWith('/api/')) return serveStatic(url.pathname, res)
   if (url.pathname === '/api/auth' || url.pathname.startsWith('/api/auth/')) return authRoute(req, res, url.pathname)

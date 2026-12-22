@@ -3,12 +3,17 @@ import { createApp } from './app.ts'
 import * as auth from './auth.ts'
 import { env } from './env.ts'
 import { initCodeIntel } from './codeintel.ts'
+import * as discussions from './discussions.ts'
 import * as pipeline from './pipeline.ts'
 
 auth.prepare()
 await initCodeIntel()
 pipeline.recover()
-setInterval(() => void pipeline.pollMerged(), env.prPollMs).unref()
+discussions.recover()
+setInterval(() => {
+  void pipeline.pollMerged()
+  void discussions.pollMerged()
+}, env.prPollMs).unref()
 
 createApp().listen(env.port, env.host, () => {
   console.log(`factory on http://${env.host}:${env.port}  (data: ${env.dataDir})`)

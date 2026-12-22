@@ -68,8 +68,8 @@ const proposed = computed(() => new Set(props.spec.touchMap.map((t) => t.path)))
 <template>
   <section class="spec-editor" aria-labelledby="spec-editor-title">
     <header class="spec-editor-head">
-      <h2 id="spec-editor-title" class="spec-editor-title">Spec</h2>
-      <span class="spec-editor-hint">Edit anything before you approve.</span>
+      <h2 id="spec-editor-title" class="spec-editor-title">Goal, checklist and files</h2>
+      <span class="spec-editor-hint">The build, the locks and your review follow these. Edit anything.</span>
       <span v-if="edits.length" class="spec-editor-count" role="status">
         {{ edits.length }} edit{{ edits.length === 1 ? '' : 's' }}
         <button class="spec-editor-reset" type="button" :disabled="disabled" @click="emit('reset')">Undo all</button>
@@ -157,7 +157,7 @@ const proposed = computed(() => new Set(props.spec.touchMap.map((t) => t.path)))
       <button class="spec-editor-approve" type="button" :disabled="disabled || !draft.goal.trim()" @click="emit('approve')">
         {{ edits.length ? 'Approve with your edits' : 'Approve spec' }}
       </button>
-      <span class="spec-editor-hint">Or type below to ask for a new draft.</span>
+      <span class="spec-editor-hint">Or ask and change things below.</span>
     </footer>
   </section>
 </template>

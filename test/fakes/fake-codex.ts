@@ -35,6 +35,7 @@ function notStrict(s: any, path = '$'): string | null {
 
 const send = (m: unknown) => process.stdout.write(JSON.stringify(m) + '\n')
 const resumed = new Set<string>()
+let system = ''
 let limited = false
 
 const rl = createInterface({ input: process.stdin })
@@ -48,6 +49,7 @@ rl.on('line', (line) => {
   if (method === 'account/rateLimits/read') {
     return send({ id, result: { rateLimits: { primary: { usedPercent: limited ? 100 : 10, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 2 }, secondary: null, rateLimitReachedType: limited ? 'rate_limit_reached' : null } } })
   }
+  if (method === 'thread/start' || method === 'thread/resume') system = params.developerInstructions ?? ''
   if (method === 'thread/start') {
     const tid = randomUUID()
     send({ id, result: { thread: { id: tid, status: { type: 'idle' } }, sandbox: params.sandbox, approvalPolicy: params.approvalPolicy } })
@@ -69,6 +71,7 @@ rl.on('line', (line) => {
     const fakeArgs = ['-p']
     if (params.outputSchema) fakeArgs.push('--json-schema', JSON.stringify(params.outputSchema))
     if (resumed.has(threadId)) fakeArgs.push('--resume', threadId)
+    if (system) fakeArgs.push('--append-system-prompt', system)
     const r = spawnSync(process.execPath, [join(import.meta.dirname, 'fake-claude.ts'), ...fakeArgs], {
       input: params.input?.[0]?.text ?? '', env: { ...process.env, FAKE_PROVIDER: 'codex' }, encoding: 'utf8', cwd: process.cwd(),
     })
@@ -81,6 +84,7 @@ rl.on('line', (line) => {
         error: { message: result ? "You've hit your usage limit." : 'fake failure', codexErrorInfo: result ? 'usageLimitExceeded' : 'other' } } } })
     }
     send({ method: 'item/completed', params: { threadId, turnId, item: { type: 'commandExecution', command: 'ls' } } })
+    send({ method: 'item/agentMessage/delta', params: { threadId, turnId, itemId: 'm1', delta: result.result } })
     send({ method: 'item/completed', params: { threadId, turnId, item: { type: 'agentMessage', id: 'm1', text: result.result, phase: 'final_answer' } } })
     send({ method: 'thread/tokenUsage/updated', params: { threadId, turnId, tokenUsage: { total: { totalTokens: 321 } } } })
     send({ method: 'account/rateLimits/updated', params: { rateLimits: { primary: { usedPercent: 20, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 3600 } } } })

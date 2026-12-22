@@ -13,6 +13,7 @@ export default defineConfig({
   },
   server: {
     proxy: {
+      '/html': `http://127.0.0.1:${process.env.PORT ?? 4317}`,
       '/api': {
         target: `http://127.0.0.1:${process.env.PORT ?? 4317}`,
         // Vite's proxy rewrites Host to the target, but the browser's Origin stays the Vite host, so the

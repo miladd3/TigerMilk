@@ -16,9 +16,9 @@ export const SPEC_PAGE_PROMPT: Record<SpecFormat, string> = {
   html: `- page: the spec as an HTML page.
 
 ${PAGE_RULES}
-- Return only what goes inside <body>, starting with an <h1>. Factory adds the styles, for light and dark: h1-h3, p, lists, tables, code, figure and figcaption look right without classes. Add a <style> only for something special, and use the CSS variables --ink, --muted, --line, --soft, --accent, --accent-ink (text on accent), --danger and --ok for colors.
-- Draw diagrams as inline <svg> inside <figure>, with a viewBox at most 720 wide, no width or height, and text at 14 or more. Use currentColor for lines and text and var(--accent) for the one part that matters. Leave room around every label: nothing may overlap or be cut off.
-- Scripts, remote files, forms and links to other sites do not work.`,
+- Return only what goes inside <body>, starting with an <h1>. Factory adds the styles, for light and dark: headings, paragraphs, lists, tables, code, figure and figcaption look right without classes. Add a <style> only for something special, and use the CSS variables --bg, --surface, --text, --muted, --border, --accent (text on it: --bg), --red, --green, --yellow for colors.
+- Draw diagrams as inline <svg> inside <figure>, with a viewBox 480 to 640 wide, no width or height, and text at 14 or more. Draw a flow of more than four steps from top to bottom. Use currentColor for lines and text and var(--accent) for the one part that matters. Leave room around every label: nothing may overlap or be cut off.
+- Scripts, forms and remote files do not work.`,
   md: `- page: the spec as Markdown.
 
 ${PAGE_RULES}
@@ -68,21 +68,6 @@ export function pageForBuild(page: string): string {
   return page.replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<!--[\s\S]*?-->/g, '').trim()
 }
 
-const SHELL_CSS = `
-:root{color-scheme:light dark;--bg:light-dark(#fff,#15171b);--ink:light-dark(#15171b,#eceef1);--muted:light-dark(#555b65,#a2a8b1);--line:light-dark(#d3d6dc,#353a42);--soft:light-dark(#eceffd,#1d2340);--accent:light-dark(#2b3fcf,#4057e6);--accent-ink:#fff;--danger:light-dark(#c4352a,#ff7a6b);--ok:light-dark(#1f8a4c,#5cc98a)}
-*{box-sizing:border-box}
-body{margin:0;padding:20px;background:var(--bg);color:var(--ink);font:16px/1.55 'Atkinson Hyperlegible Next',system-ui,sans-serif;overflow-wrap:anywhere}
-body>*{max-width:760px;margin-inline:auto}
-body>:first-child{margin-top:0}body>:last-child{margin-bottom:0}
-h1{font-size:26px;line-height:1.15;margin:0 0 12px;text-wrap:balance}h2{font-size:19px;line-height:1.25;margin:28px 0 8px}h3{font-size:16px;margin:20px 0 4px}
-p,ul,ol,table,pre,figure{margin:0 0 12px}ul,ol{padding-left:22px}li{margin-bottom:4px}
-code,pre{font-family:ui-monospace,Menlo,monospace;font-size:.9em}pre{padding:12px;overflow-x:auto;border:1px solid var(--line)}
-table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse}th,td{padding:6px 10px;border:1px solid var(--line);text-align:left;vertical-align:top}th{background:var(--soft)}
-figure{margin-block:20px}figcaption{margin-top:8px;color:var(--muted);font-size:14px}
-svg{display:block;max-width:100%;height:auto;font-family:inherit}img{max-width:100%}`
-
-/** The document that is shown: the agent's body in Factory's styles, or its own document if it wrote a whole one. */
-export function pageDocument(page: string): string {
-  if (/<html[\s>]|<!doctype/i.test(page)) return page
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Spec</title><style>${SHELL_CSS}</style></head><body>${page}</body></html>`
-}
+export const SPEC_CHAT_PROMPT = `You answer the owner's questions about a spec before they approve it. This is a Factory spec chat, next to the spec on its page. Read the code to check your answers, and say when you are not sure. Be brief and concrete.
+You can't change anything here, neither files nor the spec. When they want the spec changed, say in a sentence what would change and that they can press "Put this in the spec". Don't write the new spec in the chat.
+When a diagram answers better than text, show it as an HTML page in your reply: one block that starts with \`\`\`html on its own line, then <!doctype html>, and has a <title>. It is one self-contained document, about 700px wide or 360px on a phone. Use the CSS variables --bg, --surface, --text, --muted, --border, --accent, --red, --green, --yellow, and no vh units.`

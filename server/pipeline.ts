@@ -1,6 +1,7 @@
 // The pipeline (SPEC §5): task states, AI stage runs, gates, PRs and merge.
 // Runs go through the queue as background work and survive limit pauses and server restarts (SPEC §8.2).
 import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
 import { matchesGlob, resolve } from 'node:path'
 import * as db from './db.ts'
@@ -37,7 +38,7 @@ interface TaskRow {
   id: number; repo_id: number; title: string; body: string; state: TaskState; base: string; branch: string | null
   worktree: string | null; limit_until: number | null; question: string | null; error: string | null; attempts: number
   pr_number: number | null; pr_url: string | null; review_key: string | null; feedback: string; created_at: string; updated_at: string
-  parent_id: number | null
+  parent_id: number | null; discussion_id: number | null
 }
 interface RunRow {
   id: number; task_id: number; stage: RunStage; agent: ProviderName; status: Run['status']; session_id: string | null
@@ -49,7 +50,7 @@ const toTask = (r: TaskRow): Task => ({
   branch: r.branch ?? undefined, worktree: r.worktree ?? undefined, limitUntil: r.limit_until && r.limit_until > Date.now() ? r.limit_until : undefined,
   question: r.question ?? undefined, error: r.error ?? undefined, attempts: r.attempts,
   pr: r.pr_number ? { number: r.pr_number, url: r.pr_url ?? '' } : undefined, reviewKey: r.review_key ?? undefined,
-  parentId: r.parent_id ?? undefined, createdAt: r.created_at, updatedAt: r.updated_at,
+  parentId: r.parent_id ?? undefined, discussionId: r.discussion_id ?? undefined, createdAt: r.created_at, updatedAt: r.updated_at,
 })
 function lastActivity(runId: number): Pick<Run, 'lastActivity' | 'lastActivityAt'> {
   const at = db.get<{ at: string }>('SELECT at FROM run_events WHERE run_id = ? ORDER BY id DESC LIMIT 1', runId)?.at
@@ -125,7 +126,7 @@ async function exclusive<T>(id: number, fn: () => Promise<T>): Promise<T> {
 }
 
 /** Refuse to start AI work on a factory.yaml with problems (e.g. verify commands silently ignored). */
-async function assertConfigOk(repoPath: string) {
+export async function assertConfigOk(repoPath: string) {
   const doc = await repos.readConfig(repoPath)
   if (doc.problems.length) throw new HttpError(400, `fix factory.yaml first (Settings): ${doc.problems.join('; ')}`)
 }
@@ -161,11 +162,25 @@ function saveSpec(taskId: number, s: Omit<TaskSpec, 'updatedAt'>, original?: Omi
 
 // ---------------------------------------------------------------- spec drafts and their page
 
-interface DraftRow { n: number; original: string; current: string; page: string | null; format: SpecFormat; prompt: string | null; at: string }
+interface DraftRow { n: number; original: string; current: string; page: string | null; format: SpecFormat; prompt: string | null; at: string; key: string }
 type Contract = Omit<TaskSpec, 'updatedAt'>
 
 function draftRow(taskId: number): DraftRow | undefined {
   return db.get<DraftRow>('SELECT d.* FROM spec_drafts d JOIN specs s ON s.task_id = d.task_id AND s.draft = d.n WHERE d.task_id = ?', taskId)
+}
+
+/** What the agent answering questions about the spec needs to know, and when that last changed. */
+export function specForChat(taskId: number): { text: string; at: string } {
+  const s = spec(taskId)
+  if (!s) throw new HttpError(409, 'there is no spec yet')
+  const t = taskRow(taskId)
+  return { text: `Task: ${t.title}${t.body ? `\n${t.body}` : ''}\n\n${draftText(s, draftRow(taskId)?.page ?? undefined)}`, at: s.updatedAt }
+}
+
+/** What was said in the spec's chat since a time (set by discussions.ts, which builds on this module). */
+let specTalk: (taskId: number, since: string) => string = () => ''
+export function setSpecTalk(f: typeof specTalk) {
+  specTalk = f
 }
 
 function draftInfos(taskId: number): SpecDraftInfo[] {
@@ -179,14 +194,7 @@ function specPage(taskId: number): SpecPage | undefined {
   if (!d?.page || !s) return undefined
   const o: Contract = JSON.parse(d.original)
   const stale = o.goal.trim() !== s.goal.trim() || JSON.stringify(o.criteria.map((c) => c.trim())) !== JSON.stringify(s.criteria.map((c) => c.trim()))
-  return { n: d.n, format: d.format, text: d.format === 'md' ? d.page : undefined, stale }
-}
-
-/** The HTML source of one draft's page. Only for the sealed page address (never sent to the UI as markup). */
-export function specHtml(taskId: number, n: number): string {
-  const d = db.get<{ page: string | null; format: SpecFormat }>('SELECT page, format FROM spec_drafts WHERE task_id = ? AND n = ?', taskId, n)
-  if (!d?.page || d.format !== 'html') throw new HttpError(404, 'this draft has no HTML page')
-  return d.page
+  return { n: d.n, format: d.format, ...(d.format === 'md' ? { text: d.page } : { url: `/html/${d.key}` }), stale }
 }
 
 /** A draft keeps what the human decided before it: their classes and their locks. */
@@ -266,7 +274,8 @@ export async function detail(id: number): Promise<TaskDetail> {
   const v = db.get<{ report: string }>('SELECT report FROM verify_reports WHERE task_id = ?', id)
   const cfg = await repos.config(repo.path).catch(() => undefined)
   return {
-    ...t, repo, spec: spec(id), originalSpec: originalSpec(id), specPage: specPage(id), specDrafts: draftInfos(id), approvals,
+    ...t, repo, spec: spec(id), originalSpec: originalSpec(id), specPage: specPage(id), specDrafts: draftInfos(id),
+    specChatId: db.get<{ id: number }>('SELECT id FROM discussions WHERE task_id = ?', id)?.id, approvals,
     runs: db.all<RunRow>('SELECT * FROM runs WHERE task_id = ? ORDER BY id DESC', id).map(toRun),
     verify: v ? (JSON.parse(v.report) as VerifyReport) : undefined,
     feedback: JSON.parse(r.feedback),
@@ -312,13 +321,13 @@ function expect(id: number, states: TaskState[]): TaskRow {
   return r
 }
 
-export async function create(input: { repoId: number; title: string; body?: string; base?: string; start?: boolean; parentId?: number }): Promise<Task> {
+export async function create(input: { repoId: number; title: string; body?: string; base?: string; start?: boolean; parentId?: number; discussionId?: number }): Promise<Task> {
   if (typeof input.title !== 'string' || !input.title.trim()) throw new HttpError(400, 'title is required')
   const repo = repos.byId(Number(input.repoId))
   const base = input.base?.trim() || repo.defaultBranch
   if (!(await git.tryResolve(repo.path, base))) throw new HttpError(400, `unknown base branch: ${base}`)
-  const id = db.run('INSERT INTO tasks (repo_id, title, body, state, base, created_at, updated_at, parent_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    repo.id, input.title.trim().slice(0, 200), (input.body ?? '').trim(), 'backlog', base, db.now(), db.now(), input.parentId ?? null)
+  const id = db.run('INSERT INTO tasks (repo_id, title, body, state, base, created_at, updated_at, parent_id, discussion_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    repo.id, input.title.trim().slice(0, 200), (input.body ?? '').trim(), 'backlog', base, db.now(), db.now(), input.parentId ?? null, input.discussionId ?? null)
   emit({ type: 'task', taskId: id })
   if (input.start) await start(id)
   return toTask(taskRow(id))
@@ -793,10 +802,11 @@ async function buildRequest(r: RunRow, t: TaskRow, repoPath: string, cfg: Factor
   const fb = feedback.length ? `\n\nFeedback to address:\n${feedback.map((f) => `- ${f.replace(/\n/g, '\n  ')}`).join('\n')}` : ''
   if (r.stage === 'spec') {
     const prev = spec(t.id)
+    const talk = prev ? specTalk(t.id, draftRow(t.id)?.at ?? '') : ''
     return {
       cwd: repoPath, tools: 'read', schema: SPEC_SCHEMA,
       system: SPEC_SYSTEM,
-      prompt: `Task: ${t.title}\n${t.body ? `\nDetails:\n${t.body}\n` : ''}${prev ? `\n${SPEC_CHANGE_PROMPT}\n\n${draftText(prev, draftRow(t.id)?.page ?? undefined)}\n` : ''}${fb}
+      prompt: `Task: ${t.title}\n${t.body ? `\nDetails:\n${t.body}\n` : ''}${prev ? `\n${SPEC_CHANGE_PROMPT}\n\n${draftText(prev, draftRow(t.id)?.page ?? undefined)}\n` : ''}${talk ? `\nWhat the human and an agent said about this draft (context):\n${talk}\n` : ''}${fb}
 
 ${SPEC_PROMPT}
 ${SPEC_PAGE_PROMPT[cfg.spec.format]}`,
@@ -862,8 +872,8 @@ async function afterSpec(id: number, data: any, cfg: FactoryConfig) {
   const n = (db.get<{ n: number | null }>('SELECT MAX(n) AS n FROM spec_drafts WHERE task_id = ?', id)?.n ?? 0) + 1
   const asked = n > 1 ? db.get<{ comment: string | null }>("SELECT comment FROM approvals WHERE task_id = ? AND gate = 'spec_approval' AND decision = 'changes_requested' ORDER BY id DESC LIMIT 1", id)?.comment : undefined
   const page = cleanPage(data.page)
-  db.run('INSERT INTO spec_drafts (task_id, n, original, current, page, format, prompt, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    id, n, JSON.stringify(fresh), JSON.stringify(current), page ?? null, cfg.spec.format, asked ?? null, db.now())
+  db.run('INSERT INTO spec_drafts (task_id, n, original, current, page, format, prompt, at, key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    id, n, JSON.stringify(fresh), JSON.stringify(current), page ?? null, cfg.spec.format, asked ?? null, db.now(), randomBytes(16).toString('hex'))
   useDraft(id, n, current, fresh)
   if (cfg.gates.spec_approval) {
     setState(id, 'awaiting_spec_approval')
@@ -920,7 +930,7 @@ async function afterImplement(id: number, runId: number, data: any, text: string
  * Run one verify command. It runs agent-written code, so it gets no Factory secrets, and it runs in its own
  * process group: a timeout or a cancel kills everything it started (test runners, servers), not just `sh`.
  */
-function sh(cmd: string, cwd: string, signal: AbortSignal): Promise<VerifyResult> {
+export function sh(cmd: string, cwd: string, signal: AbortSignal): Promise<VerifyResult> {
   return new Promise((resolve) => {
     const p = spawn('sh', ['-c', cmd], { cwd, detached: true, env: safeEnv({ CI: '1' }) })
     let out = ''
