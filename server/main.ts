@@ -4,14 +4,15 @@ import * as auth from './setup/auth.ts'
 import { env } from './shared/env.ts'
 import { initCodeIntel } from './review/codeintel.ts'
 import * as discussions from './discussions/discussions.ts'
-import * as pipeline from './tasks/pipeline.ts'
+import * as merging from './tasks/merge.ts'
+import * as runs from './tasks/runs.ts'
 
 auth.prepare()
 await initCodeIntel()
-pipeline.recover()
+runs.recover()
 discussions.recover()
 setInterval(() => {
-  void pipeline.pollMerged()
+  void merging.pollMerged()
   void discussions.pollMerged()
 }, env.prPollMs).unref()
 

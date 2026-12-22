@@ -6,12 +6,16 @@ import * as connect from '../setup/connect.ts'
 import * as db from '../shared/db.ts'
 import * as git from '../shared/git.ts'
 import * as htmlcard from '../shared/htmlcard.ts'
-import * as pipeline from '../tasks/pipeline.ts'
 import * as prompts from '../shared/prompts.ts'
 import * as repos from '../repos/repos.ts'
 import * as review from '../review/review.ts'
 import * as usage from '../agents/usage.ts'
 import { env } from '../shared/env.ts'
+import { sh } from '../shared/shell.ts'
+import { create as createTask } from '../tasks/actions.ts'
+import { detail as taskDetail } from '../tasks/read.ts'
+import { setSpecTalk, specForChat } from '../tasks/spec.ts'
+import { assertConfigOk } from '../tasks/stages.ts'
 import { emit } from '../shared/events.ts'
 import { host } from '../shared/github.ts'
 import { HttpError } from '../repos/repos.ts'
@@ -171,7 +175,7 @@ function promptFor(id: number, hasSession: boolean, note?: Note): { prompt: stri
   // A spec chat gets the spec at the start, and again when it changed since the last question.
   const taskId = row(id).task_id
   const own = prompts.read(repos.byId(row(id).repo_id).path).set
-  const spec = taskId ? pipeline.specForChat(taskId) : undefined
+  const spec = taskId ? specForChat(taskId) : undefined
   const lastAsked = before.filter((m) => m.role === 'you').at(-1)?.at ?? ''
   return {
     upTo: open.at(-1)?.id ?? 0,
@@ -304,10 +308,10 @@ export async function create(input: { repoId: number; text: string; agent?: Prov
 /** Ask something about a task's spec. The first question starts its chat. */
 export async function askSpec(taskId: number, input: unknown): Promise<Discussion> {
   const text = checkText(input)
-  pipeline.specForChat(taskId)
+  specForChat(taskId)
   const chat = specChat(taskId)
   if (chat) return send(chat, text)
-  const t = await pipeline.detail(taskId)
+  const t = await taskDetail(taskId)
   const agent = (await repos.config(t.repo.path)).agents.spec
   const id = specChat(taskId) ?? db.run('INSERT INTO discussions (repo_id, title, agent, status, base, created_at, updated_at, task_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     t.repoId, `Spec of #${taskId}`, agent, 'idle', t.base, db.now(), db.now(), taskId)
@@ -322,7 +326,7 @@ export async function removeSpecChat(taskId: number) {
   if (id) await remove(id)
 }
 
-pipeline.setSpecTalk((taskId, since) => {
+setSpecTalk((taskId, since) => {
   const id = specChat(taskId)
   return id ? transcript(messages(id).filter((m) => m.at > since), 12_000) : ''
 })
@@ -398,8 +402,8 @@ export function makeTask(id: number, input: Partial<HandoffDraft>): Promise<Task
     notSpecChat(id)
     const d = checkDraft(input)
     const r = row(id)
-    await pipeline.assertConfigOk(repos.byId(r.repo_id).path)
-    const task = await pipeline.create({ repoId: r.repo_id, title: d.title, body: d.body, base: r.base, start: true, discussionId: id })
+    await assertConfigOk(repos.byId(r.repo_id).path)
+    const task = await createTask({ repoId: r.repo_id, title: d.title, body: d.body, base: r.base, start: true, discussionId: id })
     changed(id)
     return task
   })
@@ -416,7 +420,7 @@ export function openPull(id: number, input: Partial<HandoffDraft>): Promise<Disc
     const problem = prProblem(repo, await repos.config(repo.path))
     if (problem) throw new HttpError(400, problem)
     if (turns.has(id)) throw new HttpError(409, 'the agent is still working: wait for it, or stop it')
-    await pipeline.assertConfigOk(repo.path)
+    await assertConfigOk(repo.path)
     if (!(await unpushed(r))) throw new HttpError(409, 'no code was changed in this discussion yet')
     await stopChecks(id)
     await git.commitAll(r.worktree!, d.body ? `${d.title}\n\n${d.body}` : d.title)
@@ -445,7 +449,7 @@ function runChecks(id: number): Promise<void> {
     save(checks)
     try {
       for (const command of (await repos.config(repos.byId(r.repo_id).path)).verify.commands) {
-        const res = await pipeline.sh(command, r.worktree!, abort.signal)
+        const res = await sh(command, r.worktree!, abort.signal)
         if (abort.signal.aborted) break
         checks.results.push(res)
         if (!res.ok) break

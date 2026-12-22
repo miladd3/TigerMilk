@@ -7,7 +7,10 @@ import * as auth from './setup/auth.ts'
 import * as connect from './setup/connect.ts'
 import * as review from './review/review.ts'
 import * as repos from './repos/repos.ts'
-import * as pipeline from './tasks/pipeline.ts'
+import * as tasks from './tasks/read.ts'
+import * as actions from './tasks/actions.ts'
+import * as messages from './tasks/messages.ts'
+import * as merging from './tasks/merge.ts'
 import * as discussions from './discussions/discussions.ts'
 import * as htmlcard from './shared/htmlcard.ts'
 import * as preview from './tasks/preview.ts'
@@ -75,27 +78,27 @@ route('GET', '/api/repos/:id/config', (p) => repos.readConfig(repos.byId(int(p.i
 route('PUT', '/api/repos/:id/config', (p, _, b) => repos.saveConfig(int(p.id), b))
 route('GET', '/api/repos/:id/branches', async (p) => review.branches(repos.byId(int(p.id)).path))
 
-// pipeline
-route('GET', '/api/tasks', (_, q) => pipeline.list(q.get('repo') ? int(q.get('repo')) : undefined))
-route('POST', '/api/tasks', (_, __, b) => pipeline.create(b))
-route('GET', '/api/tasks/:id', (p) => pipeline.detail(int(p.id)))
+// tasks
+route('GET', '/api/tasks', (_, q) => tasks.list(q.get('repo') ? int(q.get('repo')) : undefined))
+route('POST', '/api/tasks', (_, __, b) => actions.create(b))
+route('GET', '/api/tasks/:id', (p) => tasks.detail(int(p.id)))
 route('DELETE', '/api/tasks/:id', async (p) => {
   await discussions.removeSpecChat(int(p.id))
-  await pipeline.remove(int(p.id))
+  await actions.remove(int(p.id))
   return { ok: true }
 })
-route('POST', '/api/tasks/:id/start', (p) => pipeline.start(int(p.id)))
-route('POST', '/api/tasks/:id/spec', (p, _, b) => pipeline.specDecision(int(p.id), b.decision, b.comment, b.spec))
-route('POST', '/api/tasks/:id/spec/draft', (p, _, b) => pipeline.pickDraft(int(p.id), int(b.n)))
+route('POST', '/api/tasks/:id/start', (p) => actions.start(int(p.id)))
+route('POST', '/api/tasks/:id/spec', (p, _, b) => actions.specDecision(int(p.id), b.decision, b.comment, b.spec))
+route('POST', '/api/tasks/:id/spec/draft', (p, _, b) => actions.pickDraft(int(p.id), int(b.n)))
 route('POST', '/api/tasks/:id/spec/ask', (p, _, b) => discussions.askSpec(int(p.id), b.text))
-route('POST', '/api/tasks/:id/messages', (p, _, b) => pipeline.message(int(p.id), b.text, b.spec))
-route('POST', '/api/tasks/:id/unlock', (p, _, b) => pipeline.unlock(int(p.id), b.path))
-route('POST', '/api/tasks/:id/follow-up', (p, _, b) => pipeline.followUp(int(p.id), b))
-route('GET', '/api/tasks/:id/notes', (p, q) => pipeline.notes(int(p.id), Number(q.get('after') ?? 0)))
-route('GET', '/api/tasks/:id/changes', (p) => pipeline.changes(int(p.id)))
-route('GET', '/api/tasks/:id/preview', async (p) => preview.list((await pipeline.detail(int(p.id))).id))
+route('POST', '/api/tasks/:id/messages', (p, _, b) => messages.message(int(p.id), b.text, b.spec))
+route('POST', '/api/tasks/:id/unlock', (p, _, b) => messages.unlock(int(p.id), b.path))
+route('POST', '/api/tasks/:id/follow-up', (p, _, b) => actions.followUp(int(p.id), b))
+route('GET', '/api/tasks/:id/notes', (p, q) => tasks.notes(int(p.id), Number(q.get('after') ?? 0)))
+route('GET', '/api/tasks/:id/changes', (p) => tasks.changes(int(p.id)))
+route('GET', '/api/tasks/:id/preview', async (p) => preview.list((await tasks.detail(int(p.id))).id))
 route('POST', '/api/tasks/:id/preview', async (p, _, b) => {
-  const t = await pipeline.detail(int(p.id))
+  const t = await tasks.detail(int(p.id))
   if (t.state === 'done') throw new HttpError(409, 'this task is merged: its worktree is gone')
   await preview.start(t, b.target ?? 'task')
   return preview.list(t.id)
@@ -106,12 +109,12 @@ route('DELETE', '/api/tasks/:id/preview', async (p, q) => {
   else await preview.stopTask(int(p.id))
   return preview.list(int(p.id))
 })
-route('POST', '/api/tasks/:id/answer', (p, _, b) => pipeline.answer(int(p.id), b.answer))
-route('POST', '/api/tasks/:id/pass-step', (p) => pipeline.passStep(int(p.id)))
-route('POST', '/api/tasks/:id/retry', (p) => pipeline.retry(int(p.id)))
-route('POST', '/api/tasks/:id/merge', (p, _, b) => pipeline.merge(int(p.id), b))
-route('GET', '/api/runs/:id/prompts', (p) => pipeline.sentPrompts(int(p.id)))
-route('GET', '/api/runs/:id/events', (p, q) => pipeline.runEvents(int(p.id), Number(q.get('after') ?? 0)))
+route('POST', '/api/tasks/:id/answer', (p, _, b) => actions.answer(int(p.id), b.answer))
+route('POST', '/api/tasks/:id/pass-step', (p) => actions.passStep(int(p.id)))
+route('POST', '/api/tasks/:id/retry', (p) => actions.retry(int(p.id)))
+route('POST', '/api/tasks/:id/merge', (p, _, b) => merging.merge(int(p.id), b))
+route('GET', '/api/runs/:id/prompts', (p) => tasks.sentPrompts(int(p.id)))
+route('GET', '/api/runs/:id/events', (p, q) => tasks.runEvents(int(p.id), Number(q.get('after') ?? 0)))
 
 // discussions
 route('GET', '/api/discussions', () => discussions.list())
