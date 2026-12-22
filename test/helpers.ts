@@ -65,12 +65,11 @@ export async function startServer(env: Record<string, string> = {}): Promise<Tes
   const dataDir = tmp('factory-data-')
   const agentDir = join(dataDir, 'agent')
   mkdirSync(agentDir, { recursive: true })
-  const port = 20000 + Math.floor(Math.random() * 20000)
   const proc = spawn(process.execPath, [join(ROOT, 'server/main.ts')], {
     cwd: ROOT,
     env: {
       ...process.env,
-      PORT: String(port),
+      PORT: '0', // a free port, so servers of parallel test files never collide
       HOST: '127.0.0.1',
       FACTORY_DATA_DIR: dataDir,
       FACTORY_CLAUDE_BIN: join(ROOT, 'test/fakes/fake-claude.ts'),
@@ -86,8 +85,8 @@ export async function startServer(env: Record<string, string> = {}): Promise<Tes
   let out = ''
   proc.stdout!.on('data', (c) => (out += c))
   proc.stderr!.on('data', (c) => (out += c))
+  const port = await waitFor(() => /factory on http:\S+:(\d+)\s/.exec(out)?.[1], 15_000, () => `server did not start:\n${out}`)
   const url = `http://127.0.0.1:${port}`
-  await waitFor(() => out.includes('factory on'), 15_000, () => `server did not start:\n${out}`)
 
   const raw = async (method: string, path: string, body?: unknown) => {
     const res = await fetch(url + path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined })
