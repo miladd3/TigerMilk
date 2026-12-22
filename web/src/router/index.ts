@@ -1,24 +1,24 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { useAuth } from '@/composables/useAuth'
-import { onSessionEnd } from '@/lib/session'
-import HomeView from '@/views/HomeView.vue'
+import { useAuth } from '@/setup/useAuth'
+import { onSessionEnd } from '@/shared/session'
+import HomeView from '@/tasks/HomeView.vue'
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', name: 'home', component: HomeView },
-    { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue') },
-    { path: '/welcome', name: 'welcome', component: () => import('@/views/WelcomeView.vue') },
+    { path: '/login', name: 'login', component: () => import('@/setup/LoginView.vue') },
+    { path: '/welcome', name: 'welcome', component: () => import('@/setup/WelcomeView.vue') },
     { path: '/board', redirect: '/' }, // the old board page
-    { path: '/discussions', name: 'discussions', component: () => import('@/views/DiscussionsView.vue') },
-    { path: '/discussions/:id', name: 'discussion', component: () => import('@/views/DiscussionView.vue') },
-    { path: '/tasks/:id', name: 'task', component: () => import('@/views/TaskView.vue') },
-    { path: '/tasks/:id/preview', name: 'preview', component: () => import('@/views/PreviewView.vue') },
-    { path: '/review/new', name: 'review-start', component: () => import('@/views/ReviewStartView.vue') },
+    { path: '/discussions', name: 'discussions', component: () => import('@/discussions/DiscussionsView.vue') },
+    { path: '/discussions/:id', name: 'discussion', component: () => import('@/discussions/DiscussionView.vue') },
+    { path: '/tasks/:id', name: 'task', component: () => import('@/tasks/TaskView.vue') },
+    { path: '/tasks/:id/preview', name: 'preview', component: () => import('@/tasks/PreviewView.vue') },
+    { path: '/review/new', name: 'review-start', component: () => import('@/review/ReviewStartView.vue') },
     // A review needs a key, a PR or a branch; without them, start one.
-    { path: '/review', name: 'review', component: () => import('@/views/ReviewView.vue'),
+    { path: '/review', name: 'review', component: () => import('@/review/ReviewView.vue'),
       beforeEnter: (to) => (to.query.key || to.query.head || to.query.pr ? true : { path: '/review/new' }) },
-    { path: '/repos/:id/settings', name: 'settings', component: () => import('@/views/SettingsView.vue') },
+    { path: '/repos/:id/settings', name: 'settings', component: () => import('@/repos/SettingsView.vue') },
   ],
 })
 

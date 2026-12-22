@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { placeCard } from '../../web/src/lib/place.ts'
+import { placeCard } from '../../web/src/review/place.ts'
 
 const view = { left: 300, top: 200, right: 1100, bottom: 800 }
 const card = { width: 360, height: 150 }

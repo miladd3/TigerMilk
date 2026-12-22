@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { blocksHash, checkNotes, checkPoints, numberBlocks, parseBlocks, type RawNote } from '../../server/blocks.ts'
+import { blocksHash, checkNotes, checkPoints, numberBlocks, parseBlocks, type RawNote } from '../../server/review/blocks.ts'
 
 const diff = (...hunks: string[]) => ['diff --git a/x.ts b/x.ts', '--- a/x.ts', '+++ b/x.ts', ...hunks].join('\n')
 const MIXED = diff(

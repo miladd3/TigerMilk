@@ -1,5 +1,5 @@
 // Which model a call runs on: the one factory.yaml names, else the server's settings.
-import { env } from '../env.ts'
+import { env } from '../shared/env.ts'
 import type { FactoryConfig, ProviderName } from '../../shared/types.ts'
 import type { AgentRequest } from './types.ts'
 

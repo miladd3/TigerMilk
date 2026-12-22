@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { attribute, parseClaude, parseCodex, parseCopilotChat, parseCopilotEvents, parsePatch, readSessions, replayChatLog, type DiffFile } from '../../server/sessions/index.ts'
+import { attribute, parseClaude, parseCodex, parseCopilotChat, parseCopilotEvents, parsePatch, readSessions, replayChatLog, type DiffFile } from '../../server/review/sessions/index.ts'
 
 const jsonl = (...rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n')
 const REPO = '/work/shop'

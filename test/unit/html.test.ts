@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { pageTitle, splitHtml } from '../../shared/html.ts'
-import { heightFollower } from '../../web/src/lib/card-height.ts'
+import { heightFollower } from '../../web/src/shared/card-height.ts'
 
 const page = '<!doctype html>\n<html><head><title>Retry &amp; wait</title></head><body>hi</body></html>'
 

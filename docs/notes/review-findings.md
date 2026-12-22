@@ -3,7 +3,7 @@ Three fresh-context reviews (one per milestone) found 1 crash, 4 security proble
 Fixed (tests in test/api/hardening.test.ts, test/unit/codex.test.ts):
 - A malformed URL or a directory path crashed the server (unhandled rejection). A CLI exiting before reading its prompt crashed it too (EPIPE on stdin).
 - Cross-site requests: JSON-only writes, Origin must match Host, and without a password only IP/localhost/*.ts.net/FACTORY_ALLOWED_HOSTS hosts (DNS rebinding).
-- Secrets: agents and verify commands get an environment without FACTORY_*, GitHub tokens or API keys (`server/childenv.ts`). The push token travels in GIT_CONFIG_* env vars, not argv.
+- Secrets: agents and verify commands get an environment without FACTORY_*, GitHub tokens or API keys (`server/shared/childenv.ts`). The push token travels in GIT_CONFIG_* env vars, not argv.
 - Gate bypass: an old review of a task could approve newer code; Approve now needs the task's current review, and waits for the AI flag pass. Approvals are recorded only after the action succeeds; spec decisions are validated first; one human action per task at a time.
 - codex: paused until the weekly reset when only the 5-hour window was full; schemas were not strict enough for structured output (now made strict automatically, and the fake codex rejects loose ones).
 - Verify timeout only killed `sh`; commands now run in their own process group.

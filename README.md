@@ -161,4 +161,17 @@ cd /path/to/factory && GITHUB_TOKEN=github_pat_... npm run factory
 
 ## Layout
 
-`server/` (Node, `node:http`, `node:sqlite`, TypeScript run directly), `web/` (Vue 3 + Vite + CodeMirror 6), `shared/types.ts`, `test/` (unit and API tests, fakes), `e2e/` (Playwright), `docs/notes/` (decisions and surprises, one per file).
+`server/` (Node, no framework) and `web/src/` (Vue 3) have the same folders, one per feature:
+
+| Folder | What is in it |
+| --- | --- |
+| `tasks/` | A task from spec to merge, and its preview |
+| `review/` | The review page: diff, notes, what was asked, Ask, fixes |
+| `discussions/` | Chat with an agent, hand-off to a pull request or a task |
+| `repos/` | The list of repositories and `factory.yaml` |
+| `setup/` | Login, connecting GitHub and Claude |
+| `shared/` | What more than one feature uses |
+
+Only in `server/`: `app.ts` lists every API route, `agents/` runs the `claude` and `codex` CLIs and their queue, and `prompts/` holds every prompt.
+
+Next to them: `shared/` (types both sides use), `test/` (unit and API tests, fakes), `e2e/` (Playwright) and `docs/notes/` (decisions and surprises, one per file).
