@@ -116,12 +116,24 @@ function write(files: Record<string, string>) {
   }
 }
 
+/** A spec page as the real agent writes it: body content with an inline diagram, and a script that must never run. */
+function specPage(again: boolean): string {
+  const box = (x: number, t: string, s = '') => `<rect x="${x}" y="40" width="150" height="56" fill="none" stroke="currentColor" ${s}/><text x="${x + 75}" y="73" text-anchor="middle" font-size="16" fill="currentColor">${t}</text>`
+  return `<h1>A failed charge tries again by itself</h1>
+<p>${again ? 'Draft two: when all three tries fail, you get a notice.' : 'When the payment provider answers 502, we wait and try again, up to three times.'} The same key goes with every try, so nobody pays twice.</p>
+<h2>One key covers every try</h2>
+<figure><svg viewBox="0 0 640 120" role="img" aria-label="Charge, provider, paid">${box(5, 'Charge')}${box(245, 'Provider')}${box(485, 'Paid', 'style="stroke:var(--accent);stroke-width:3"')}<path d="M155 68H243M395 68H483" stroke="currentColor"/><text x="199" y="58" text-anchor="middle" font-size="14" fill="currentColor">same key</text><text x="439" y="58" text-anchor="middle" font-size="14" fill="currentColor">ok</text></svg><figcaption>A 502 goes back to Charge, three times at most.</figcaption></figure>
+<h2>What could go wrong</h2><p>A provider that is down for long still fails the charge.</p>
+<script>document.body.insertAdjacentHTML('beforeend', '<p>the agent script ran</p>')</script>`
+}
+
 let data: unknown
 let text = ''
 switch (kind) {
   case 'spec':
     data = { goal: 'Add the feature described in the task.', criteria: ['The feature works as described', 'There is a test for it'],
-      touchMap: [{ path: 'src/billing/feature.ts', why: 'the feature' }, { path: 'src/billing/feature.test.ts', why: 'tests' }] }
+      touchMap: [{ path: 'src/billing/feature.ts', why: 'the feature' }, { path: 'src/billing/feature.test.ts', why: 'tests' }],
+      page: /as Markdown/.test(prompt) ? `# A failed charge tries again\n\nDraft ${/Current draft:/.test(prompt) ? 'two' : 'one'} in **Markdown**.` : specPage(/Current draft:/.test(prompt)) }
     break
   case 'implement': {
     if (step.action === 'question') {

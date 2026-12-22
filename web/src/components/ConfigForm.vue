@@ -24,6 +24,8 @@ const agentSpec = field('agents', 'spec')
 const agentImplement = field('agents', 'implement')
 const agentReview = field('agents', 'review')
 
+const specFormat = field('spec', 'format')
+
 const maxParallel = field('limits', 'max_parallel_runs')
 const reserve = field('limits', 'reserve_for_review')
 const onLimit = field('limits', 'on_limit')
@@ -82,6 +84,20 @@ const onLimitHelpId = `${id}-on-limit-help`
           </select>
         </label>
       </div>
+    </fieldset>
+
+    <fieldset class="config-form-group">
+      <legend class="config-form-legend">Spec</legend>
+      <div class="config-form-grid">
+        <label class="config-form-field">
+          <span class="config-form-label">Spec page format</span>
+          <select v-model="specFormat" class="config-form-input">
+            <option value="html">HTML</option>
+            <option value="md">Markdown</option>
+          </select>
+        </label>
+      </div>
+      <p class="config-form-help">HTML pages can hold drawn diagrams. Markdown is plainer and uses less of your plan. The goal, checklist and files are the same in both.</p>
     </fieldset>
 
     <fieldset class="config-form-group">
