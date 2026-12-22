@@ -1,6 +1,7 @@
 // The pipeline (SPEC §5): task states, AI stage runs, gates, PRs and merge.
 // Runs go through the queue as background work and survive limit pauses and server restarts (SPEC §8.2).
 import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
 import { matchesGlob, resolve } from 'node:path'
 import * as db from './db.ts'
@@ -18,9 +19,10 @@ import { schedule } from './queue.ts'
 import { safeEnv } from './childenv.ts'
 import { providers } from './agents/index.ts'
 import { LimitError, type AgentRequest } from './agents/types.ts'
+import { SPEC_CHANGE_PROMPT, SPEC_PAGE_PROMPT, SPEC_PROMPT, SPEC_SCHEMA, SPEC_SYSTEM, cleanPage, draftText, pageForBuild } from './spec.ts'
 import { host as defaultHost, type GitHost } from './github.ts'
 import type {
-  Approval, Decision, FactoryConfig, FileClass, Gate, MessageEffect, ProviderName, Run, RunEvent, RunStage, Task, TaskChange,
+  Approval, Decision, FactoryConfig, FileClass, Gate, MessageEffect, ProviderName, Run, RunEvent, RunStage, SpecDraftInfo, SpecFormat, SpecPage, Task, TaskChange,
   TaskDetail, TaskMessage, TaskSpec, TaskState, TouchItem, VerifyReport, VerifyResult,
 } from '../shared/types.ts'
 
@@ -134,7 +136,7 @@ function addApproval(taskId: number, gate: Gate, decision: Decision, comment?: s
     taskId, gate, decision, comment?.trim() || null, db.now(), messageId ?? null)
 }
 
-interface SpecRow { goal: string; criteria: string; touch_map: string; updated_at: string; original: string | null }
+interface SpecRow { goal: string; criteria: string; touch_map: string; updated_at: string; original: string | null; draft: number | null }
 
 function spec(taskId: number): TaskSpec | undefined {
   const r = db.get<SpecRow>('SELECT * FROM specs WHERE task_id = ?', taskId)
@@ -153,6 +155,82 @@ function saveSpec(taskId: number, s: Omit<TaskSpec, 'updatedAt'>, original?: Omi
     ON CONFLICT(task_id) DO UPDATE SET goal = excluded.goal, criteria = excluded.criteria, touch_map = excluded.touch_map,
       updated_at = excluded.updated_at, original = COALESCE(excluded.original, original)`,
   taskId, s.goal, JSON.stringify(s.criteria), JSON.stringify(s.touchMap), at, original ? JSON.stringify({ ...original, updatedAt: at }) : null)
+  // The draft it belongs to remembers the human's edits too, so going back to it brings them back.
+  db.run('UPDATE spec_drafts SET current = ? WHERE task_id = ? AND n = (SELECT draft FROM specs WHERE task_id = ?)',
+    JSON.stringify({ goal: s.goal, criteria: s.criteria, touchMap: s.touchMap }), taskId, taskId)
+}
+
+// ---------------------------------------------------------------- spec drafts and their page
+
+interface DraftRow { n: number; original: string; current: string; page: string | null; format: SpecFormat; prompt: string | null; at: string; key: string }
+type Contract = Omit<TaskSpec, 'updatedAt'>
+
+function draftRow(taskId: number): DraftRow | undefined {
+  return db.get<DraftRow>('SELECT d.* FROM spec_drafts d JOIN specs s ON s.task_id = d.task_id AND s.draft = d.n WHERE d.task_id = ?', taskId)
+}
+
+/** What the agent answering questions about the spec needs to know, and when that last changed. */
+export function specForChat(taskId: number): { text: string; at: string } {
+  const s = spec(taskId)
+  if (!s) throw new HttpError(409, 'there is no spec yet')
+  const t = taskRow(taskId)
+  return { text: `Task: ${t.title}${t.body ? `\n${t.body}` : ''}\n\n${draftText(s, draftRow(taskId)?.page ?? undefined)}`, at: s.updatedAt }
+}
+
+/** What was said in the spec's chat since a time (set by discussions.ts, which builds on this module). */
+let specTalk: (taskId: number, since: string) => string = () => ''
+export function setSpecTalk(f: typeof specTalk) {
+  specTalk = f
+}
+
+function draftInfos(taskId: number): SpecDraftInfo[] {
+  return db.all<DraftRow>('SELECT n, format, prompt, at FROM spec_drafts WHERE task_id = ? ORDER BY n', taskId)
+    .map((d) => ({ n: d.n, format: d.format, prompt: d.prompt ?? undefined, at: d.at }))
+}
+
+function specPage(taskId: number): SpecPage | undefined {
+  const d = draftRow(taskId)
+  const s = spec(taskId)
+  if (!d?.page || !s) return undefined
+  const o: Contract = JSON.parse(d.original)
+  const stale = o.goal.trim() !== s.goal.trim() || JSON.stringify(o.criteria.map((c) => c.trim())) !== JSON.stringify(s.criteria.map((c) => c.trim()))
+  return { n: d.n, format: d.format, ...(d.format === 'md' ? { text: d.page } : { url: `/html/${d.key}` }), stale }
+}
+
+/** A draft keeps what the human decided before it: their classes and their locks. */
+function keepDecisions(taskId: number, touchMap: TouchItem[]): TouchItem[] {
+  const out = touchMap.map((t) => ({ ...t }))
+  for (const old of spec(taskId)?.touchMap ?? []) {
+    const now = out.find((t) => t.path === old.path)
+    if (now && old.classSource === 'human') Object.assign(now, { class: old.class, classSource: 'human' })
+    if (old.locked) {
+      if (now) now.locked = true
+      else out.push({ ...old })
+    }
+  }
+  return out
+}
+
+/** Make a draft the task's spec. */
+function useDraft(taskId: number, n: number, current: Contract, original: Contract) {
+  db.tx(() => {
+    db.run('DELETE FROM specs WHERE task_id = ?', taskId)
+    saveSpec(taskId, current, original)
+    db.run('UPDATE specs SET draft = ? WHERE task_id = ?', n, taskId)
+  })
+}
+
+/** Go back (or forward) to another draft at the spec gate. Locks set since then stay. */
+export function pickDraft(id: number, n: number): Promise<TaskDetail> {
+  return exclusive(id, async () => {
+    expect(id, ['awaiting_spec_approval'])
+    const d = db.get<DraftRow>('SELECT * FROM spec_drafts WHERE task_id = ? AND n = ?', id, n)
+    if (!d) throw new HttpError(404, `draft ${n} not found`)
+    const current: Contract = JSON.parse(d.current)
+    useDraft(id, n, { ...current, touchMap: keepDecisions(id, current.touchMap) }, JSON.parse(d.original))
+    emit({ type: 'task', taskId: id })
+    return detail(id)
+  })
 }
 
 /** Paths the human locked ("Don't touch"): files or globs. */
@@ -196,7 +274,8 @@ export async function detail(id: number): Promise<TaskDetail> {
   const v = db.get<{ report: string }>('SELECT report FROM verify_reports WHERE task_id = ?', id)
   const cfg = await repos.config(repo.path).catch(() => undefined)
   return {
-    ...t, repo, spec: spec(id), originalSpec: originalSpec(id), approvals,
+    ...t, repo, spec: spec(id), originalSpec: originalSpec(id), specPage: specPage(id), specDrafts: draftInfos(id),
+    specChatId: db.get<{ id: number }>('SELECT id FROM discussions WHERE task_id = ?', id)?.id, approvals,
     runs: db.all<RunRow>('SELECT * FROM runs WHERE task_id = ? ORDER BY id DESC', id).map(toRun),
     verify: v ? (JSON.parse(v.report) as VerifyReport) : undefined,
     feedback: JSON.parse(r.feedback),
@@ -522,6 +601,7 @@ export async function remove(id: number) {
     db.run('DELETE FROM run_events WHERE run_id IN (SELECT id FROM runs WHERE task_id = ?)', id)
     db.run('DELETE FROM runs WHERE task_id = ?', id)
     db.run('DELETE FROM specs WHERE task_id = ?', id)
+    db.run('DELETE FROM spec_drafts WHERE task_id = ?', id)
     db.run('DELETE FROM verify_reports WHERE task_id = ?', id)
     db.run('DELETE FROM approvals WHERE task_id = ?', id)
     db.run('DELETE FROM task_messages WHERE task_id = ?', id)
@@ -722,23 +802,24 @@ async function buildRequest(r: RunRow, t: TaskRow, repoPath: string, cfg: Factor
   const fb = feedback.length ? `\n\nFeedback to address:\n${feedback.map((f) => `- ${f.replace(/\n/g, '\n  ')}`).join('\n')}` : ''
   if (r.stage === 'spec') {
     const prev = spec(t.id)
+    const talk = prev ? specTalk(t.id, draftRow(t.id)?.at ?? '') : ''
     return {
       cwd: repoPath, tools: 'read', schema: SPEC_SCHEMA,
-      system: 'You write short specs for coding tasks so a human can catch a wrong direction before code is written. Read the repo to ground the spec. Never edit files.',
-      prompt: `Task: ${t.title}\n${t.body ? `\nDetails:\n${t.body}\n` : ''}${prev ? `\nPrevious spec draft:\nGoal: ${prev.goal}\nCriteria: ${prev.criteria.join('; ')}\nTouch map: ${prev.touchMap.map((x) => x.path).join(', ')}\n` : ''}${fb}
+      system: SPEC_SYSTEM,
+      prompt: `Task: ${t.title}\n${t.body ? `\nDetails:\n${t.body}\n` : ''}${prev ? `\n${SPEC_CHANGE_PROMPT}\n\n${draftText(prev, draftRow(t.id)?.page ?? undefined)}\n` : ''}${talk ? `\nWhat the human and an agent said about this draft (context):\n${talk}\n` : ''}${fb}
 
-Write the spec:
-- goal: one or two sentences.
-- criteria: a short checklist of acceptance criteria (each testable).
-- touchMap: the files the implementation will change or add (repo-relative paths), each with a few words on why. Include tests.`,
+${SPEC_PROMPT}
+${SPEC_PAGE_PROMPT[cfg.spec.format]}`,
     }
   }
   // implement: one worktree per task (SPEC §4)
+  // The approved page goes along once; a resumed session has read it already.
+  const page = r.session_id ? null : draftRow(t.id)?.page
   const wt = await ensureWorktree(t, repoPath, cfg)
   return {
     cwd: wt, tools: 'edit', schema: IMPLEMENT_SCHEMA,
     system: 'You implement an approved spec in a git worktree on its own branch. Stay inside the worktree. Do not commit, push or switch branches: Factory commits your changes. Never change paths the spec lists as locked by the human; Factory reverts such changes. If something blocks you that only the human can decide, stop and ask one clear question. Before your final answer, stop anything you started in the background (test runs, dev servers, wait loops).',
-    prompt: `${specText(t.id) ?? `Task: ${t.title}\n${t.body}`}${fb}
+    prompt: `${specText(t.id) ?? `Task: ${t.title}\n${t.body}`}${page ? `\n\nThe page that explained this spec to the human. Follow its design; where it differs from the spec above, the spec wins:\n<page>\n${pageForBuild(page)}\n</page>` : ''}${fb}
 
 Implement it. Run the project's tests if there are any.${cfg.verify.commands.length ? ` Factory will run these checks afterwards: ${cfg.verify.commands.join('; ')}.` : ''}
 Final answer:
@@ -760,14 +841,6 @@ async function ensureWorktree(t: TaskRow, repoPath: string, cfg: FactoryConfig):
   return dir
 }
 
-const SPEC_SCHEMA = {
-  type: 'object', required: ['goal', 'criteria', 'touchMap'],
-  properties: {
-    goal: { type: 'string' },
-    criteria: { type: 'array', items: { type: 'string' } },
-    touchMap: { type: 'array', items: { type: 'object', required: ['path', 'why'], properties: { path: { type: 'string' }, why: { type: 'string' } } } },
-  },
-}
 const IMPLEMENT_SCHEMA = {
   type: 'object', required: ['status', 'summary', 'labels'],
   properties: {
@@ -795,17 +868,13 @@ async function afterSpec(id: number, data: any, cfg: FactoryConfig) {
     .filter((x: any) => x && typeof x.path === 'string')
     .map((x: any) => ({ path: x.path.replace(/^\.?\//, ''), why: String(x.why ?? ''), class: classify(x.path.replace(/^\.?\//, ''), cfg).class, classSource: 'rule' as const }))
   const fresh = { goal: String(data.goal), criteria: data.criteria.map(String), touchMap: touchMap.map((t) => ({ ...t })) }
-  // A new draft keeps what the human decided on the previous one: their classes and their locks.
-  for (const old of spec(id)?.touchMap ?? []) {
-    const now = touchMap.find((t) => t.path === old.path)
-    if (now && old.classSource === 'human') Object.assign(now, { class: old.class, classSource: 'human' })
-    if (old.locked) {
-      if (now) now.locked = true
-      else touchMap.push({ ...old })
-    }
-  }
-  db.run('DELETE FROM specs WHERE task_id = ?', id)
-  saveSpec(id, { goal: fresh.goal, criteria: fresh.criteria, touchMap }, fresh)
+  const current = { ...fresh, touchMap: keepDecisions(id, touchMap) }
+  const n = (db.get<{ n: number | null }>('SELECT MAX(n) AS n FROM spec_drafts WHERE task_id = ?', id)?.n ?? 0) + 1
+  const asked = n > 1 ? db.get<{ comment: string | null }>("SELECT comment FROM approvals WHERE task_id = ? AND gate = 'spec_approval' AND decision = 'changes_requested' ORDER BY id DESC LIMIT 1", id)?.comment : undefined
+  const page = cleanPage(data.page)
+  db.run('INSERT INTO spec_drafts (task_id, n, original, current, page, format, prompt, at, key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    id, n, JSON.stringify(fresh), JSON.stringify(current), page ?? null, cfg.spec.format, asked ?? null, db.now(), randomBytes(16).toString('hex'))
+  useDraft(id, n, current, fresh)
   if (cfg.gates.spec_approval) {
     setState(id, 'awaiting_spec_approval')
     notify('Spec ready for approval', `#${id} ${taskRow(id).title}`, id)

@@ -74,3 +74,13 @@ test('applyConfig keeps comments and only changes what changed', () => {
   assert.deepEqual(back.config.importance.rules, config.importance.rules)
   assert.equal(back.config.importance.ai_flags, true)
 })
+
+test('spec.format: html by default, md when set, saving keeps files that never mention it as they are', () => {
+  assert.equal(parseConfig('version: 1\n').config.spec.format, 'html')
+  const md = parseConfig('spec: { format: md }\n')
+  assert.equal(md.config.spec.format, 'md')
+  assert.deepEqual(parseConfig('spec: { format: pdf }\n').problems, ['spec.format: expected one of html, md, got "pdf"'])
+  const old = 'version: 1\nagents: { default: claude }\n'
+  assert.doesNotMatch(applyConfig(old, parseConfig(old).config), /format/)
+  assert.match(applyConfig(old, md.config), /spec:\n {2}format: md/)
+})

@@ -6,6 +6,8 @@ export type FileStatus = 'added' | 'modified' | 'deleted' | 'renamed'
 export type ChangeKind = 'added' | 'changed' | 'used'
 export type Language = 'typescript' | 'javascript' | 'python' | 'rust' | 'yaml' | 'text'
 export type ProviderName = 'claude' | 'codex'
+/** What the spec agent writes its page in. */
+export type SpecFormat = 'html' | 'md'
 
 // ---------------------------------------------------------------- config (factory.yaml, SPEC §7)
 
@@ -17,6 +19,7 @@ export interface ImportanceRule {
 export interface FactoryConfig {
   version: 1
   agents: { default: ProviderName; spec: ProviderName; implement: ProviderName; review: ProviderName }
+  spec: { format: SpecFormat }
   limits: {
     max_parallel_runs: number
     /** 0..100, background runs stop at this plan usage. */
@@ -240,6 +243,27 @@ export interface TaskSpec {
   updatedAt: string
 }
 
+/** One version of a task's spec. A new draft never replaces an old one. */
+export interface SpecDraftInfo {
+  n: number
+  format: SpecFormat
+  /** What the human asked for to get this draft; none for the first. */
+  prompt?: string
+  at: string
+}
+
+/** The page that explains the current draft. */
+export interface SpecPage {
+  n: number
+  format: SpecFormat
+  /** md: the source. */
+  text?: string
+  /** html: the address of the sealed page (server/htmlcard.ts). */
+  url?: string
+  /** The human edited the goal or the checklist after the page was written. */
+  stale: boolean
+}
+
 export type Gate = 'spec_approval' | 'code_review' | 'merge'
 
 export interface Approval {
@@ -360,6 +384,11 @@ export interface TaskDetail extends Task {
   spec?: TaskSpec
   /** The spec as the agent wrote it, before the human's edits (to show what the human changed). */
   originalSpec?: TaskSpec
+  /** Missing when the agent wrote no usable page: the contract is then shown alone. */
+  specPage?: SpecPage
+  specDrafts: SpecDraftInfo[]
+  /** The discussion that holds the questions asked about the spec, once there is one. */
+  specChatId?: number
   approvals: Approval[]
   runs: Run[]
   verify?: VerifyReport

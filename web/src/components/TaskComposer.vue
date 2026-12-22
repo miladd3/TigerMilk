@@ -10,7 +10,6 @@ const HINT: Partial<Record<TaskState, { placeholder: string; effect: string }>> 
   speccing: { placeholder: 'Steer the spec: "keep the old endpoint", "also cover refunds"…', effect: 'The agent stops, reads this, and goes on with the spec.' },
   implementing: { placeholder: 'Steer the build: "use the existing retry helper"…', effect: 'The agent stops, reads this, and goes on where it was.' },
   verifying: { placeholder: 'Ask for a change…', effect: 'Stops the checks and sends the code back to the agent.' },
-  awaiting_spec_approval: { placeholder: 'Ask for a new draft of the spec…', effect: 'The agent writes a new spec with your edits and this message.' },
   blocked: { placeholder: 'Answer the agent…', effect: 'The agent goes on with your answer.' },
   awaiting_review: { placeholder: 'Ask for a change to the code…', effect: 'Sends the code back to the agent, with your open review notes.' },
   ready_to_merge: { placeholder: 'Ask for one more change…', effect: 'Sends the code back to the agent; you approve it again after.' },

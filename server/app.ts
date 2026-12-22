@@ -81,9 +81,15 @@ route('GET', '/api/repos/:id/branches', async (p) => review.branches(repos.byId(
 route('GET', '/api/tasks', (_, q) => pipeline.list(q.get('repo') ? int(q.get('repo')) : undefined))
 route('POST', '/api/tasks', (_, __, b) => pipeline.create(b))
 route('GET', '/api/tasks/:id', (p) => pipeline.detail(int(p.id)))
-route('DELETE', '/api/tasks/:id', async (p) => (await pipeline.remove(int(p.id)), { ok: true }))
+route('DELETE', '/api/tasks/:id', async (p) => {
+  await discussions.removeSpecChat(int(p.id))
+  await pipeline.remove(int(p.id))
+  return { ok: true }
+})
 route('POST', '/api/tasks/:id/start', (p) => pipeline.start(int(p.id)))
 route('POST', '/api/tasks/:id/spec', (p, _, b) => pipeline.specDecision(int(p.id), b.decision, b.comment, b.spec))
+route('POST', '/api/tasks/:id/spec/draft', (p, _, b) => pipeline.pickDraft(int(p.id), int(b.n)))
+route('POST', '/api/tasks/:id/spec/ask', (p, _, b) => discussions.askSpec(int(p.id), b.text))
 route('POST', '/api/tasks/:id/messages', (p, _, b) => pipeline.message(int(p.id), b.text, b.spec))
 route('POST', '/api/tasks/:id/unlock', (p, _, b) => pipeline.unlock(int(p.id), b.path))
 route('POST', '/api/tasks/:id/follow-up', (p, _, b) => pipeline.followUp(int(p.id), b))

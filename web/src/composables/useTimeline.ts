@@ -1,14 +1,14 @@
 // A task as one conversation (SPEC §5 as a thread): the prompt, what each agent said, the spec, what the
 // human typed, the checks and the approvals, in time order.
 import { computed, type Ref } from 'vue'
-import type { Approval, Run, RunEvent, TaskDetail, TaskMessage, TaskSpec, VerifyReport } from '@shared/types'
+import type { Approval, Run, RunEvent, SpecDraftInfo, SpecPage, TaskDetail, TaskMessage, TaskSpec, VerifyReport } from '@shared/types'
 
 export type TimelineItem =
   | { kind: 'prompt'; key: string; at: string; title: string; body: string }
   | { kind: 'run'; key: string; at: string; run: Run }
   | { kind: 'note'; key: string; at: string; run: Run; event: RunEvent }
   | { kind: 'message'; key: string; at: string; message: TaskMessage }
-  | { kind: 'spec'; key: string; at: string; spec: TaskSpec; original?: TaskSpec; approved?: Approval }
+  | { kind: 'spec'; key: string; at: string; spec: TaskSpec; original?: TaskSpec; page?: SpecPage; drafts: SpecDraftInfo[]; approved?: Approval }
   | { kind: 'approval'; key: string; at: string; approval: Approval }
   | { kind: 'verify'; key: string; at: string; report: VerifyReport }
 
@@ -28,7 +28,7 @@ export function buildTimeline(task: TaskDetail, notes: RunEvent[]): TimelineItem
   const specApproval = [...task.approvals].reverse().find((a) => a.gate === 'spec_approval' && a.decision === 'approved')
   if (task.spec && SPEC_SETTLED.has(task.state)) {
     // Right after the spec was approved (or written, if the gate is off).
-    items.push({ kind: 'spec', key: 'spec', at: specApproval?.at ?? task.spec.updatedAt, spec: task.spec, original: task.originalSpec, approved: specApproval })
+    items.push({ kind: 'spec', key: 'spec', at: specApproval?.at ?? task.spec.updatedAt, spec: task.spec, original: task.originalSpec, page: task.specPage, drafts: task.specDrafts, approved: specApproval })
   }
   task.approvals.forEach((a, i) => {
     // Approvals that came from a message show as the message; the spec approval shows on the spec card.

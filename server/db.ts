@@ -25,6 +25,11 @@ db.exec(`
     task_id INTEGER PRIMARY KEY REFERENCES tasks(id), goal TEXT NOT NULL,
     criteria TEXT NOT NULL, touch_map TEXT NOT NULL, updated_at TEXT NOT NULL);
 
+  CREATE TABLE IF NOT EXISTS spec_drafts (
+    id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL REFERENCES tasks(id), n INTEGER NOT NULL,
+    original TEXT NOT NULL, current TEXT NOT NULL, page TEXT, format TEXT NOT NULL, prompt TEXT, at TEXT NOT NULL,
+    key TEXT UNIQUE NOT NULL, UNIQUE (task_id, n));
+
   CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL REFERENCES tasks(id),
     stage TEXT NOT NULL, agent TEXT NOT NULL, status TEXT NOT NULL, session_id TEXT,
@@ -103,8 +108,12 @@ function addColumn(table: string, column: string, type: string) {
 }
 addColumn('tasks', 'parent_id', 'INTEGER')
 addColumn('tasks', 'discussion_id', 'INTEGER')
+/** Set on the chat about a task's spec: it only reads, and it is not in the list of discussions. */
+addColumn('discussions', 'task_id', 'INTEGER')
 /** The spec as the agent wrote it, before the human edited it on the page. */
 addColumn('specs', 'original', 'TEXT')
+/** Which spec_drafts row (n) the spec is; null for specs from before drafts were kept. */
+addColumn('specs', 'draft', 'INTEGER')
 /** Set when the approval came from a message typed on the task (the timeline shows the message instead). */
 addColumn('approvals', 'message_id', 'INTEGER')
 

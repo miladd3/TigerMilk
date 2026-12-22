@@ -9,17 +9,24 @@ function link(href: string, inner: string): string {
   return /^(https?:|mailto:)/i.test(href) ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : inner
 }
 
-const marked = new Marked({
+const make = (headings: boolean) => new Marked({
   gfm: true,
   breaks: true,
   renderer: {
     html: ({ text }) => esc(text),
-    heading({ tokens }) { return `<p><strong>${this.parser.parseInline(tokens)}</strong></p>` },
+    heading({ tokens, depth }) {
+      const text = this.parser.parseInline(tokens)
+      return headings ? `<h${depth}>${text}</h${depth}>` : `<p><strong>${text}</strong></p>`
+    },
     link({ href, tokens }) { return link(href, this.parser.parseInline(tokens)) },
     image: ({ href, text }) => link(href, esc(text || href)),
   },
 })
 
-export function renderMarkdown(src: string): string {
-  return marked.parse(src, { async: false })
+const chat = make(false)
+const page = make(true)
+
+/** In a chat, headings are just bold lines; a whole page (a spec) keeps them. */
+export function renderMarkdown(src: string, opts: { headings?: boolean } = {}): string {
+  return (opts.headings ? page : chat).parse(src, { async: false })
 }

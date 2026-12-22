@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import RunLog from './RunLog.vue'
+import SpecPage from './SpecPage.vue'
+import SpecTalk from './SpecTalk.vue'
 import VerifyPanel from './VerifyPanel.vue'
 import { EFFECT_LABEL, clock } from '@/lib/format'
 import { renderMarkdown } from '@/lib/markdown'
@@ -18,6 +20,7 @@ const props = defineProps<{
   logErrors: Map<number, string>
   /** Paths still locked, so a "reverted" note can offer to unlock them. */
   lockedPaths: string[]
+  task: { id: number; title: string; specChatId?: number }
 }>()
 const emit = defineEmits<{ toggleRun: [runId: number]; unlock: [path: string] }>()
 
@@ -150,6 +153,7 @@ function continues(i: number): boolean {
             <span class="task-thread-spec-goal">{{ it.spec.goal }}</span>
           </summary>
           <div class="task-thread-card-body">
+            <SpecPage v-if="it.page" :page="it.page" :drafts="it.drafts" :title="task.title" :stale="it.page.stale" />
             <ul class="task-thread-criteria">
               <li v-for="(c, j) in it.spec.criteria" :key="j">{{ c }}</li>
             </ul>
@@ -164,6 +168,7 @@ function continues(i: number): boolean {
             <p v-if="it.original && specEdits(it.original, it.spec).length" class="task-thread-meta">
               You {{ specEdits(it.original, it.spec).join(', ') }}.
             </p>
+            <SpecTalk :task-id="task.id" :chat-id="task.specChatId ?? 0" />
           </div>
         </details>
       </template>

@@ -11,6 +11,9 @@ agents:
   implement: claude
   review: claude           # set to codex for a second opinion from a different model
 
+spec:
+  format: html             # html (a page with diagrams) | md
+
 limits:
   max_parallel_runs: 2
   reserve_for_review: 85%  # background runs stop here; the rest is for hover/ask/flow
@@ -57,6 +60,7 @@ function defaults(): FactoryConfig {
   return {
     version: 1,
     agents: { default: 'claude', spec: 'claude', implement: 'claude', review: 'claude' },
+    spec: { format: 'html' },
     limits: { max_parallel_runs: 2, reserve_for_review: 85, on_limit: 'wait', api_key_monthly_cap: 20, max_retries: 3 },
     importance: {
       rules: [
@@ -122,6 +126,10 @@ export function validate(raw: unknown): { config: FactoryConfig; problems: strin
   for (const k of ['spec', 'implement', 'review'] as const) {
     cfg.agents[k] = oneOf(a[k], PROVIDERS, `agents.${k}`, problems) ?? (a.default ? cfg.agents.default : cfg.agents[k])
   }
+
+  const sp = r.spec ?? {}
+  if (typeof sp !== 'object' || Array.isArray(sp)) problems.push('spec: expected a mapping with format')
+  else cfg.spec.format = oneOf(sp.format, ['html', 'md'] as const, 'spec.format', problems) ?? cfg.spec.format
 
   const l = r.limits ?? {}
   cfg.limits.max_parallel_runs = num(l.max_parallel_runs, 'limits.max_parallel_runs', problems, 1, 16) ?? cfg.limits.max_parallel_runs
@@ -207,6 +215,8 @@ export function applyConfig(text: string, cfg: FactoryConfig): string {
   }
   set(['version'], 1)
   for (const k of ['default', 'spec', 'implement', 'review'] as const) set(['agents', k], cfg.agents[k])
+  // Only written when it says something new, so saving the form leaves older files alone.
+  if (doc.hasIn(['spec', 'format']) || cfg.spec.format !== 'html') set(['spec', 'format'], cfg.spec.format)
   set(['limits', 'max_parallel_runs'], cfg.limits.max_parallel_runs)
   set(['limits', 'reserve_for_review'], `${cfg.limits.reserve_for_review}%`)
   set(['limits', 'on_limit'], cfg.limits.on_limit)

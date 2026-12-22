@@ -131,11 +131,23 @@ Any AI stage (Speccing, Implementing, Verifying) can also be **Waiting for limit
 
 ### 5.3 What the spec contains
 
-The spec is short. It exists so a human can catch a wrong direction **before** code is written.
+The spec is short. It exists so a human can catch a wrong direction **before** code is written. It has two parts, written together by the spec agent.
+
+**The page** explains the change: what will be different, how it will work, what was decided and what could go wrong, readable in under 3 minutes, with a diagram when a flow, a state or a structure changes. `spec.format` in `factory.yaml` picks HTML (default) or Markdown. An HTML page is shown in the sealed card of §6.5 with a stricter rule: none of its scripts run and it loads nothing.
+
+**The contract** is data, because the build, the locks, the checks and the review use it:
 
 - **Goal**: one or two sentences.
 - **Acceptance criteria**: a checklist.
 - **Touch map**: the files and modules the agent expects to change, each tagged **important** or **boring** by the rules (§7).
+
+At the gate you can:
+
+- **Ask** about the spec in a chat (§6.5, read only). Answers don't change the spec.
+- **Change** it by saying what to change. The agent rewrites both parts together from the current draft, your edits and the chat. Every draft is kept and you can go back to one.
+- **Edit** the contract by hand and lock paths. The page then says it is older than your edits.
+
+The build gets the contract and the page. Where they differ, the contract wins.
 
 Example touch map:
 
@@ -258,6 +270,9 @@ agents:
   spec: claude
   implement: claude
   review: codex            # a second opinion from a different model
+
+spec:
+  format: html             # html (a page with diagrams) | md
 
 limits:
   max_parallel_runs: 2

@@ -5,6 +5,7 @@ import { useBusy } from './useBusy'
 import { useServerEvents } from './useServerEvents'
 import type { DiscussionDetail, HandoffDraft, Task } from '@shared/types'
 
+/** An id of 0 means there is no discussion yet (the chat about a spec starts with the first question). */
 export function useDiscussion(id: () => number) {
   const discussion = ref<DiscussionDetail | null>(null)
   const loadError = ref<string | null>(null)
@@ -14,6 +15,7 @@ export function useDiscussion(id: () => number) {
   let pending: ReturnType<typeof setTimeout> | undefined
   async function load() {
     const mine = ++seq
+    if (!id()) return
     try {
       const d = await getJson<DiscussionDetail>(`/discussions/${id()}`)
       if (mine !== seq) return

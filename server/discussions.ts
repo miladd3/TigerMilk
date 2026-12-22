@@ -17,6 +17,7 @@ import { HttpError } from './repos.ts'
 import { schedule } from './queue.ts'
 import { interactive, providers } from './agents/index.ts'
 import { LimitError } from './agents/types.ts'
+import { SPEC_CHAT_PROMPT } from './spec.ts'
 import { splitHtml, pageTitle } from '../shared/html.ts'
 import type {
   Decision, Discussion, DiscussionChecks, DiscussionDetail, DiscussionMessage, DiscussionStatus, FactoryConfig, HandoffDraft,
@@ -30,6 +31,8 @@ interface Row {
   branch: string | null; worktree: string | null; session_id: string | null; limit_until: number | null
   pr_number: number | null; pr_url: string | null; pr_state: 'open' | 'merged' | 'closed' | null
   pushed_sha: string | null; review_key: string | null; checks: string | null; created_at: string; updated_at: string
+  /** The chat about this task's spec: read only, in the repo itself, without a worktree. */
+  task_id: number | null
 }
 interface MessageRow { id: number; role: DiscussionMessage['role']; text: string; answered: number; at: string }
 
@@ -77,7 +80,7 @@ async function exclusive<T>(id: number, fn: () => Promise<T>): Promise<T> {
 // ---------------------------------------------------------------- read
 
 export function list(): Discussion[] {
-  return db.all<Row>('SELECT * FROM discussions ORDER BY updated_at DESC').map(toDiscussion)
+  return db.all<Row>('SELECT * FROM discussions WHERE task_id IS NULL ORDER BY updated_at DESC').map(toDiscussion)
 }
 
 function prProblem(repo: Repo, cfg: FactoryConfig): string | undefined {
@@ -173,9 +176,14 @@ function promptFor(id: number, hasSession: boolean, note?: string): { prompt: st
   const all = messages(id)
   const open = all.filter((m) => m.role === 'you' && !m.answered)
   const before = all.filter((m) => m.answered)
+  // A spec chat gets the spec at the start, and again when it changed since the last question.
+  const taskId = row(id).task_id
+  const spec = taskId ? pipeline.specForChat(taskId) : undefined
+  const lastAsked = before.filter((m) => m.role === 'you').at(-1)?.at ?? ''
   return {
     upTo: open.at(-1)?.id ?? 0,
     prompt: [
+      spec && (!hasSession || spec.at > lastAsked) ? `The spec as it is now:\n${spec.text}` : '',
       !hasSession && transcript(before) ? `The discussion so far:\n${transcript(before)}\n\nWhat they say now:` : '',
       note ?? '',
       open.map((m) => m.text).join('\n\n'),
@@ -190,6 +198,7 @@ async function ensureWorktree(id: number): Promise<string> {
   const r = row(id)
   if (r.worktree && existsSync(r.worktree)) return r.worktree
   const repo = repos.byId(r.repo_id)
+  if (r.task_id) return repo.path
   await connect.refresh(repo, r.base)
   const slug = r.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40).replace(/^-|-$/g, '')
   const branch = r.branch ?? `${(await repos.config(repo.path)).git.branch_prefix}d${id}${slug && `-${slug}`}`
@@ -221,7 +230,7 @@ async function answer(id: number, note?: string): Promise<void> {
         const p = promptFor(id, !!r.session_id, note)
         upTo = p.upTo
         await providers[r.agent].run({
-          cwd, tools: 'discuss', persist: true, system: SYSTEM, prompt: p.prompt, resume: r.session_id ?? undefined, signal: me.abort.signal,
+          cwd, persist: true, ...(r.task_id ? { tools: 'read', system: SPEC_CHAT_PROMPT } : { tools: 'discuss', system: SYSTEM }), prompt: p.prompt, resume: r.session_id ?? undefined, signal: me.abort.signal,
           onSession: (s) => { if (mine()) db.run('UPDATE discussions SET session_id = ? WHERE id = ?', s, id) },
           onDelta: (t) => { if (mine()) onDelta(id, t) },
           onLog: (kind, text) => {
@@ -295,6 +304,37 @@ export async function create(input: { repoId: number; text: string; agent?: Prov
   return toDiscussion(row(id))
 }
 
+/** Ask something about a task's spec. The first question starts its chat. */
+export async function askSpec(taskId: number, input: unknown): Promise<Discussion> {
+  const text = checkText(input)
+  pipeline.specForChat(taskId)
+  const chat = specChat(taskId)
+  if (chat) return send(chat, text)
+  const t = await pipeline.detail(taskId)
+  const agent = (await repos.config(t.repo.path)).agents.spec
+  const id = specChat(taskId) ?? db.run('INSERT INTO discussions (repo_id, title, agent, status, base, created_at, updated_at, task_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    t.repoId, `Spec of #${taskId}`, agent, 'idle', t.base, db.now(), db.now(), taskId)
+  emit({ type: 'task', taskId })
+  return send(id, text)
+}
+const specChat = (taskId: number) => db.get<{ id: number }>('SELECT id FROM discussions WHERE task_id = ?', taskId)?.id
+
+/** With its task goes the chat about its spec. */
+export async function removeSpecChat(taskId: number) {
+  const id = specChat(taskId)
+  if (id) await remove(id)
+}
+
+pipeline.setSpecTalk((taskId, since) => {
+  const id = specChat(taskId)
+  return id ? transcript(messages(id).filter((m) => m.at > since), 12_000) : ''
+})
+
+/** A spec chat changes no code, so there is nothing to hand off. */
+function notSpecChat(id: number) {
+  if (row(id).task_id) throw new HttpError(409, 'this is the chat about a spec: approve the spec instead')
+}
+
 /** Say something. While the agent is answering, it is stopped and goes on with the message in mind. */
 export function send(id: number, input: unknown): Promise<Discussion> {
   const text = checkText(input)
@@ -336,6 +376,7 @@ const DRAFT_SCHEMA = { type: 'object', required: ['title', 'body'], properties: 
 
 export async function draft(id: number, kind: unknown): Promise<HandoffDraft> {
   if (kind !== 'pr' && kind !== 'task') throw new HttpError(400, 'kind must be pr or task')
+  notSpecChat(id)
   const r = row(id)
   const files = r.worktree && existsSync(r.worktree) ? await git.worktreeChanges(r.worktree, r.base) : []
   const ask = kind === 'pr'
@@ -366,6 +407,7 @@ function checkDraft(input: Partial<HandoffDraft>): HandoffDraft {
 
 export function makeTask(id: number, input: Partial<HandoffDraft>): Promise<Task> {
   return exclusive(id, async () => {
+    notSpecChat(id)
     const d = checkDraft(input)
     const r = row(id)
     await pipeline.assertConfigOk(repos.byId(r.repo_id).path)
@@ -378,6 +420,7 @@ export function makeTask(id: number, input: Partial<HandoffDraft>): Promise<Task
 /** Commit, push and open the pull request; on an open one, push the newer code. The review starts at once. */
 export function openPull(id: number, input: Partial<HandoffDraft>): Promise<DiscussionDetail> {
   return exclusive(id, async () => {
+    notSpecChat(id)
     const r = row(id)
     const updating = r.pr_state === 'open'
     const d = updating ? { title: r.title, body: '' } : checkDraft(input)

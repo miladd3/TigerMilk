@@ -11,6 +11,7 @@ This build covers milestones M1–M3:
 On top of the pipeline, a task is a conversation (the home page is a prompt box; the board moved to `/board`):
 
 - **Type on a task at any time.** What a message does depends on the state: while an agent works it is stopped, given the message, and resumed in the same session; at the spec gate it asks for a new draft; when blocked it answers; at review or merge it sends the code back; on a failed task it retries with it.
+- **Read the spec as a page**: the agent writes HTML with diagrams (or Markdown, `spec.format` in `factory.yaml`). Ask about it in a chat, say what to change to get a new draft, or go back to an earlier one.
 - **Edit the spec at its gate**: goal, criteria, and each touch-map path as Important, Boring or Don't touch. A class you pick wins in the review. Locked paths (files or globs) are listed in the agent's prompt, and any change to them is reverted after the run, logged, and sent back to the agent. Unlock from the task page.
 - **Preview**: with `preview.command` in `factory.yaml`, Factory runs the task's branch (and, to compare, the base branch) on a free `$PORT` and shows it in the page.
 - **Fix this** in the review: click a line number, or "Fix this…" on a name, to save a change request. Open fixes go to the agent with Request changes and block Approve until then.
