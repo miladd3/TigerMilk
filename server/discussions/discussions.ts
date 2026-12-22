@@ -2,7 +2,7 @@
 // changed, or make a task for the pipeline. Each discussion has its own worktree and one agent session.
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import * as connect from '../setup/connect.ts'
 import * as db from '../shared/db.ts'
 import * as git from '../shared/git.ts'
@@ -12,7 +12,12 @@ import * as repos from '../repos/repos.ts'
 import * as review from '../review/review.ts'
 import * as usage from '../agents/usage.ts'
 import { env } from '../shared/env.ts'
-import { sh } from '../shared/shell.ts'
+import { alarms } from '../shared/alarms.ts'
+import { lock } from '../shared/lock.ts'
+import { checkPull, pushAndOpenPull } from '../shared/pull.ts'
+import { runCommands } from '../shared/shell.ts'
+import { shorten, slug } from '../shared/text.ts'
+import { dropLeftovers, makeWorktree } from '../shared/worktree.ts'
 import { create as createTask } from '../tasks/actions.ts'
 import { detail as taskDetail } from '../tasks/read.ts'
 import { setSpecTalk, specForChat } from '../tasks/spec.ts'
@@ -23,7 +28,7 @@ import { HttpError } from '../repos/repos.ts'
 import { schedule } from '../agents/queue.ts'
 import { interactive, providers } from '../agents/index.ts'
 import { defaultModel } from '../agents/model.ts'
-import { LimitError } from '../agents/types.ts'
+import { LimitError, isSessionGone } from '../agents/types.ts'
 import { splitHtml, pageTitle } from '../../shared/html.ts'
 import { CLAUDE_MODELS, EFFORTS } from '../../shared/models.ts'
 import type {
@@ -63,9 +68,7 @@ const toDiscussion = (r: Row): Discussion => ({
 const changed = (id: number) => emit({ type: 'discussion', discussionId: id })
 
 function patch(id: number, p: Partial<Omit<Row, 'id'>>) {
-  const keys = Object.keys(p)
-  db.run(`UPDATE discussions SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`,
-    ...keys.map((k) => (p as Record<string, string | number | null>)[k]), db.now(), id)
+  db.update('discussions', id, { ...p, updated_at: db.now() })
   changed(id)
 }
 
@@ -75,17 +78,9 @@ function add(id: number, role: MessageRow['role'], text: string) {
   changed(id)
 }
 
-/** One human action per discussion at a time (double clicks, two devices). */
-const busy = new Set<number>()
-async function exclusive<T>(id: number, fn: () => Promise<T>): Promise<T> {
-  if (busy.has(id)) throw new HttpError(409, 'another action on this discussion is still running')
-  busy.add(id)
-  try {
-    return await fn()
-  } finally {
-    busy.delete(id)
-  }
-}
+/** One human action per discussion at a time. */
+const busy = lock('another action on this discussion is still running')
+const exclusive = busy.run
 
 // ---------------------------------------------------------------- read
 
@@ -205,12 +200,8 @@ async function ensureWorktree(id: number): Promise<string> {
   const repo = repos.byId(r.repo_id)
   if (r.task_id) return repo.path
   await connect.refresh(repo, r.base)
-  const slug = r.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40).replace(/^-|-$/g, '')
-  const branch = r.branch ?? `${(await repos.config(repo.path)).git.branch_prefix}d${id}${slug && `-${slug}`}`
-  const dir = resolve(env.worktreeDir, `discussion-${id}`)
-  mkdirSync(env.worktreeDir, { recursive: true })
-  await git.removeWorktree(repo.path, dir)
-  await git.addWorktree(repo.path, dir, branch, r.base)
+  const branch = r.branch ?? `${(await repos.config(repo.path)).git.branch_prefix}d${id}${slug(r.title)}`
+  const dir = await makeWorktree(repo.path, `discussion-${id}`, branch, r.base)
   patch(id, { branch, worktree: dir })
   return dir
 }
@@ -269,8 +260,8 @@ async function answer(id: number, note?: Note): Promise<void> {
       const until = me.started ? usage.pause(r.agent, e.resetAt) : (e.resetAt ?? Date.now() + env.limitBackoffMs)
       patch(id, { status: 'waiting_limit', limit_until: until })
       resumeAt(id, until)
-    } else if (r.session_id && /no rollout found|no conversation found|session.*not found|could not find session/i.test((e as Error).message)) {
-      // The CLI no longer knows the session: start a new one with the talk so far.
+    } else if (r.session_id && isSessionGone(e as Error)) {
+      // The new session gets the talk so far.
       db.run('UPDATE discussions SET session_id = NULL WHERE id = ?', id)
       again = true
     } else {
@@ -286,16 +277,11 @@ async function answer(id: number, note?: Note): Promise<void> {
   if (again) return answer(id, again === true ? undefined : again)
 }
 
-const timers = new Map<number, ReturnType<typeof setTimeout>>()
+const limitResets = alarms()
 function resumeAt(id: number, at: number) {
-  clearTimeout(timers.get(id))
-  // setTimeout can't wait longer than ~24.8 days; re-arm in steps.
-  timers.set(id, setTimeout(() => {
-    timers.delete(id)
-    if (db.get<Row>('SELECT * FROM discussions WHERE id = ?', id)?.status !== 'waiting_limit') return
-    if (Date.now() < at) return resumeAt(id, at)
-    void answer(id, 'discussion-continue')
-  }, Math.min(Math.max(0, at - Date.now()), 2 ** 31 - 1)))
+  limitResets.set(id, at, () => {
+    if (db.get<Row>('SELECT * FROM discussions WHERE id = ?', id)?.status === 'waiting_limit') void answer(id, 'discussion-continue')
+  })
 }
 
 function checkText(text: unknown): string {
@@ -349,8 +335,7 @@ export async function create(input: { repoId: number; text: string; agent?: Prov
   const agent = input.agent ?? (await repos.config(repo.path)).agents.default
   if (!(agent in providers)) throw new HttpError(400, 'agent must be claude or codex')
   const { model, effort } = checkModel(agent, input)
-  const first = text.split('\n')[0]
-  const title = first.length > 80 ? `${first.slice(0, 77).replace(/\s+\S*$/, '')}…` : first
+  const title = shorten(text.split('\n')[0], 80)
   const id = db.run('INSERT INTO discussions (repo_id, title, agent, model, effort, status, base, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     repo.id, title, agent, model, effort, 'idle', repo.defaultBranch, db.now(), db.now())
   try {
@@ -413,7 +398,7 @@ export function stop(id: number): Discussion {
   const r = row(id)
   if (!turn && r.status !== 'waiting_limit') return toDiscussion(r)
   turns.delete(id)
-  clearTimeout(timers.get(id))
+  limitResets.clear(id)
   turn?.abort.abort()
   saveCutOff(id)
   db.run('UPDATE discussion_messages SET answered = 1 WHERE discussion_id = ?', id)
@@ -483,10 +468,7 @@ export function openPull(id: number, input: Partial<HandoffDraft>): Promise<Disc
     await stopChecks(id)
     await git.commitAll(r.worktree!, d.body ? `${d.title}\n\n${d.body}` : d.title)
     const sha = await git.resolveSha(r.worktree!, 'HEAD')
-    await git.push(repo.path, r.branch!, env.github.token)
-    const pr = (await host.findOpenPull(repo.github!, r.branch!)) ?? (await host.createPull(repo.github!, {
-      title: d.title, body: `${d.body}\n\nOpened by Factory from a discussion.`.trim(), head: r.branch!, base: r.base.replace(/^origin\//, ''),
-    }))
+    const pr = await pushAndOpenPull(repo, { branch: r.branch!, base: r.base, title: d.title, body: `${d.body}\n\nOpened by Factory from a discussion.`.trim() })
     const rv = await review.openReview({ repo: repo.path, base: r.base, head: r.branch!, pr: { number: pr.number, url: pr.url, title: pr.title, body: pr.body } })
     add(id, 'note', updating ? `Updated PR #${pr.number}` : `Opened PR #${pr.number}`)
     patch(id, { pr_number: pr.number, pr_url: pr.url, pr_state: 'open', pushed_sha: sha, review_key: rv.key })
@@ -506,20 +488,14 @@ function runChecks(id: number): Promise<void> {
     const checks: DiscussionChecks = { status: 'running', results: [] }
     save(checks)
     try {
-      for (const command of (await repos.config(repos.byId(r.repo_id).path)).verify.commands) {
-        const res = await sh(command, r.worktree!, abort.signal)
-        if (abort.signal.aborted) break
-        checks.results.push(res)
-        if (!res.ok) break
-      }
+      checks.results = await runCommands((await repos.config(repos.byId(r.repo_id).path)).verify.commands, r.worktree!, abort.signal)
       checks.status = abort.signal.aborted ? 'stopped' : checks.results.every((x) => x.ok) ? 'passed' : 'failed'
     } catch (e) {
       checks.status = 'failed'
       checks.results.push({ command: 'checks', ok: false, exitCode: -1, output: (e as Error).message })
     }
     // Files the checks left behind are not part of the change. Everything else is committed.
-    await git.git(r.worktree!, ['reset', '-q', '--hard']).catch(() => {})
-    await git.git(r.worktree!, ['clean', '-fdq']).catch(() => {})
+    await dropLeftovers(r.worktree!).catch(() => {})
     checking.delete(id)
     if (db.get('SELECT id FROM discussions WHERE id = ?', id)) save(checks)
   }
@@ -575,19 +551,17 @@ async function merged(id: number) {
 /** Notice pull requests merged or closed on GitHub. */
 export async function pollMerged() {
   for (const r of db.all<Row>("SELECT * FROM discussions WHERE pr_state = 'open'")) {
-    const repo = repos.byId(r.repo_id)
-    if (!repo.github || busy.has(r.id)) continue
-    try {
-      const pr = await host.getPull(repo.github, r.pr_number!)
-      if (db.get<Row>('SELECT * FROM discussions WHERE id = ?', r.id)?.pr_state !== 'open') continue
-      if (pr.merged) await merged(r.id)
-      else if (pr.state === 'closed') {
+    if (busy.has(r.id)) continue
+    // It may have been merged here, or deleted, while GitHub answered.
+    const stillOpen = () => db.get<Row>('SELECT * FROM discussions WHERE id = ?', r.id)?.pr_state === 'open'
+    await checkPull(r.repo_id, r.pr_number!, {
+      merged: () => stillOpen() && merged(r.id),
+      closed: () => {
+        if (!stillOpen()) return
         add(r.id, 'note', `PR #${r.pr_number} was closed on GitHub`)
         patch(r.id, { pr_state: 'closed' })
-      }
-    } catch (e) {
-      console.warn(`[discussions] could not check PR #${r.pr_number}:`, (e as Error).message)
-    }
+      },
+    })
   }
 }
 
@@ -603,7 +577,7 @@ export async function remove(id: number) {
   await exclusive(id, async () => {
     turns.get(id)?.abort.abort()
     turns.delete(id)
-    clearTimeout(timers.get(id))
+    limitResets.clear(id)
     await stopChecks(id)
     endLive(id)
     live.delete(id)

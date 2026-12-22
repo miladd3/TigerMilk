@@ -4,10 +4,11 @@ import * as db from '../shared/db.ts'
 import * as prompts from '../shared/prompts.ts'
 import * as repos from '../repos/repos.ts'
 import * as usage from '../agents/usage.ts'
+import { alarms } from '../shared/alarms.ts'
 import { env } from '../shared/env.ts'
 import { emit, notify } from '../shared/events.ts'
 import { schedule } from '../agents/queue.ts'
-import { LimitError } from '../agents/types.ts'
+import { LimitError, isSessionGone } from '../agents/types.ts'
 import { callAgent } from './call-agent.ts'
 import { toReview } from './merge.ts'
 import { buildRequest, finishBuild } from './stage-build.ts'
@@ -203,22 +204,17 @@ async function onLimit(runId: number, e: LimitError) {
   scheduleResume(runId, until)
 }
 
-const resumeTimers = new Map<number, ReturnType<typeof setTimeout>>()
+const limitResets = alarms()
 
 function scheduleResume(runId: number, at: number) {
-  clearTimeout(resumeTimers.get(runId))
-  // setTimeout can't wait longer than ~24.8 days; re-arm in steps.
-  const wait = Math.min(Math.max(0, at - Date.now()), 2 ** 31 - 1)
-  resumeTimers.set(runId, setTimeout(() => {
-    resumeTimers.delete(runId)
+  limitResets.set(runId, at, () => {
     const r = runRow(runId)
     if (!r || r.status !== 'waiting_limit') return
-    if (Date.now() < at) return scheduleResume(runId, at)
     const t = taskRow(r.task_id)
     notify('Resumed', `#${t.id} ${t.title}: ${stepName(r.stage)} continues on ${r.agent}`, t.id)
     patchRun(runId, { status: 'queued' })
     enqueue(runId)
-  }, wait))
+  })
 }
 
 async function onError(runId: number, e: Error, cfg: FactoryConfig) {
@@ -226,8 +222,7 @@ async function onError(runId: number, e: Error, cfg: FactoryConfig) {
   const t = taskRow(r.task_id)
   log(runId, 'error', e.message)
   const attempt = r.attempt + 1
-  // The CLI no longer knows the session (deleted, other machine): retry with a fresh one.
-  if (r.session_id && /no rollout found|no conversation found|session.*not found|could not find session/i.test(e.message)) {
+  if (r.session_id && isSessionGone(e)) {
     db.run('UPDATE runs SET session_id = NULL WHERE id = ?', runId)
     log(runId, 'status', 'The agent session is gone; the retry starts a new one')
   }

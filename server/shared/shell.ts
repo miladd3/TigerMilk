@@ -1,4 +1,4 @@
-// Run one shell command and keep its output: verify commands and the repo's own steps.
+// Run shell commands and keep their output: verify commands and the repo's own steps.
 import { spawn } from 'node:child_process'
 import { env } from './env.ts'
 import { safeEnv } from './childenv.ts'
@@ -8,7 +8,7 @@ import type { VerifyResult } from '../../shared/types.ts'
  * The command runs agent-written code, so it gets no Factory secrets, and it runs in its own
  * process group: a timeout or a cancel kills everything it started (test runners, servers), not just `sh`.
  */
-export function sh(cmd: string, cwd: string, signal: AbortSignal): Promise<VerifyResult> {
+function sh(cmd: string, cwd: string, signal: AbortSignal): Promise<VerifyResult> {
   return new Promise((resolve) => {
     const p = spawn('sh', ['-c', cmd], { cwd, detached: true, env: safeEnv({ CI: '1' }) })
     let out = ''
@@ -41,4 +41,20 @@ export function sh(cmd: string, cwd: string, signal: AbortSignal): Promise<Verif
       resolve({ command: cmd, ok: code === 0 && !timedOut, exitCode: code ?? -1, output: out.slice(-6000) })
     })
   })
+}
+
+/** Run commands one after another until one fails. After a cancel, the caller looks at `signal`. */
+export async function runCommands(
+  commands: string[], cwd: string, signal: AbortSignal, log: (kind: 'tool' | 'text' | 'error', text: string) => void = () => {},
+): Promise<VerifyResult[]> {
+  const results: VerifyResult[] = []
+  for (const c of commands) {
+    log('tool', `$ ${c}`)
+    const res = await sh(c, cwd, signal)
+    if (signal.aborted) break
+    log(res.ok ? 'text' : 'error', `${res.ok ? 'passed' : `failed (exit ${res.exitCode})`}: ${c}`)
+    results.push(res)
+    if (!res.ok) break
+  }
+  return results
 }

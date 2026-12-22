@@ -51,6 +51,9 @@ export class LimitError extends Error {
   }
 }
 
+/** The CLI no longer knows the session (deleted, other machine): start a new one. */
+export const isSessionGone = (e: Error) => /no rollout found|no conversation found|session.*not found|could not find session/i.test(e.message)
+
 export interface UsageSample {
   /** 0..100 */
   utilization?: number

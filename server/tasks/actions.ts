@@ -5,6 +5,7 @@ import * as repos from '../repos/repos.ts'
 import * as preview from './preview.ts'
 import * as connect from '../setup/connect.ts'
 import { emit } from '../shared/events.ts'
+import { shorten } from '../shared/text.ts'
 import { HttpError } from '../repos/repos.ts'
 import { detail } from './read.ts'
 import { startRun, advance, beginBuild, cancel } from './runs.ts'
@@ -136,7 +137,7 @@ export async function followUp(id: number, input: { text?: string; picks?: numbe
   if (!text && !picked.length) throw new HttpError(400, 'say what to do next, or pick a leftover note')
   const firstLine = text.split('\n')[0]
   const title = firstLine
-    ? (firstLine.length > 100 ? `${firstLine.slice(0, 97).replace(/\s+\S*$/, '')}…` : firstLine)
+    ? shorten(firstLine, 100)
     : picked.length === 1 ? picked[0].text.slice(0, 100) : `Fix ${picked.length} notes from #${id}`
   const s = spec(id)
   const body = [

@@ -1,9 +1,9 @@
 // A task's own copy of the code: make it, record the agents' commits in it, and undo changes to locked paths.
-import { existsSync, mkdirSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync } from 'node:fs'
 import * as db from '../shared/db.ts'
 import * as git from '../shared/git.ts'
-import { env } from '../shared/env.ts'
+import { slug } from '../shared/text.ts'
+import { makeWorktree } from '../shared/worktree.ts'
 import { lockedPaths, isLocked } from './spec.ts'
 import { type TaskRow, runRow, patchTask, log } from './store.ts'
 import type { FactoryConfig } from '../../shared/types.ts'
@@ -11,12 +11,8 @@ import type { FactoryConfig } from '../../shared/types.ts'
 /** One worktree per task (SPEC §4), made when the first Build starts. */
 export async function ensureWorktree(t: TaskRow, repoPath: string, cfg: FactoryConfig): Promise<string> {
   if (t.worktree && existsSync(t.worktree)) return t.worktree
-  const slug = t.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)
-  const branch = t.branch ?? `${cfg.git.branch_prefix}${t.id}-${slug}`
-  const dir = resolve(env.worktreeDir, `task-${t.id}`)
-  mkdirSync(env.worktreeDir, { recursive: true })
-  if (existsSync(dir)) await git.removeWorktree(repoPath, dir)
-  await git.addWorktree(repoPath, dir, branch, t.base)
+  const branch = t.branch ?? `${cfg.git.branch_prefix}${t.id}${slug(t.title)}`
+  const dir = await makeWorktree(repoPath, `task-${t.id}`, branch, t.base)
   patchTask(t.id, { branch, worktree: dir })
   return dir
 }

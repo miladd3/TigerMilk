@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppBar from '@/shared/AppBar.vue'
 import BaseButton from '@/shared/BaseButton.vue'
-import DiscussionComposer from './DiscussionComposer.vue'
+import MessageBox from '@/shared/MessageBox.vue'
 import DiscussionPull from './DiscussionPull.vue'
 import DiscussionStatus from './DiscussionStatus.vue'
 import DiscussionThread from './DiscussionThread.vue'
@@ -121,7 +121,7 @@ watch(form, (f) => { if (f) void nextTick(toEnd) })
         <HandoffForm v-if="form" :key="`${form} ${written?.title}`" :kind="form" :fallback-title="discussion.title" :draft="async () => written ?? draft(form!)" :busy="busy" :error="error" @submit="onSubmit" @cancel="form = null" />
 
         <div class="discussion-view-composer">
-          <DiscussionComposer
+          <MessageBox
             label="Message the agent"
             :placeholder="working ? 'Say something: the agent stops, reads it, and goes on' : 'Reply'"
             :rows="1"
@@ -133,7 +133,7 @@ watch(form, (f) => { if (f) void nextTick(toEnd) })
             <BaseButton v-if="working || discussion.status === 'waiting_limit'" class="discussion-view-button" :disabled="busy" @click="stop">Stop</BaseButton>
             <BaseButton v-if="!openPr" class="discussion-view-button" :disabled="!!prBlocked || busy" :title="prBlocked" @click="openForm('pr')">Open PR</BaseButton>
             <BaseButton class="discussion-view-button" :disabled="busy" @click="openForm('task')">Make a task</BaseButton>
-          </DiscussionComposer>
+          </MessageBox>
           <DiscussionStatus :discussion="discussion" class="discussion-view-status" @pick="setModel" />
         </div>
       </template>
