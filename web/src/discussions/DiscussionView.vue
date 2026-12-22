@@ -5,6 +5,7 @@ import AppBar from '@/shared/AppBar.vue'
 import BaseButton from '@/shared/BaseButton.vue'
 import DiscussionComposer from './DiscussionComposer.vue'
 import DiscussionPull from './DiscussionPull.vue'
+import DiscussionStatus from './DiscussionStatus.vue'
 import DiscussionThread from './DiscussionThread.vue'
 import HandoffForm from './HandoffForm.vue'
 import { useDiscussion } from './useDiscussion'
@@ -14,7 +15,7 @@ import type { HandoffDraft } from '@shared/types'
 const route = useRoute()
 const router = useRouter()
 const id = computed(() => Number(route.params.id))
-const { discussion, loadError, busy, error, send, stop, resume, recheck, merge, openPull, makeTask, draft, remove } = useDiscussion(() => id.value)
+const { discussion, loadError, busy, error, send, setModel, stop, resume, recheck, merge, openPull, makeTask, draft, remove } = useDiscussion(() => id.value)
 
 const working = computed(() => discussion.value?.status === 'running')
 const openPr = computed(() => discussion.value?.pr?.state === 'open')
@@ -26,12 +27,18 @@ const prBlocked = computed(() => {
 })
 
 const form = ref<'pr' | 'task' | null>(null)
+/** The task the agent wrote in the chat; without one, the form asks for a draft. */
+const written = ref<HandoffDraft>()
+function openForm(kind: 'pr' | 'task', d?: HandoffDraft) {
+  written.value = d
+  form.value = kind
+}
 const confirmDelete = ref(false)
 watch(id, () => { form.value = null; confirmDelete.value = false })
 
-async function onSend(text: string, done: () => void) {
+async function onSend(text: string, done: () => void, images: string[]) {
   follow.value = true
-  if (await send(text)) done()
+  if (await send(text, images)) done()
 }
 async function onSubmit(d: HandoffDraft) {
   if (form.value === 'pr') {
@@ -92,7 +99,7 @@ watch(form, (f) => { if (f) void nextTick(toEnd) })
 
         <p v-if="discussion.unpushed && discussion.prProblem" class="discussion-view-meta">No pull request from here: {{ discussion.prProblem }}</p>
 
-        <DiscussionThread :discussion="discussion" />
+        <DiscussionThread :discussion="discussion" @task="openForm('task', $event)" />
 
         <p v-if="discussion.status === 'waiting_limit'" class="discussion-view-limit" role="status">
           Paused for the plan limit until {{ clock(discussion.limitUntil ?? 0) }}. It goes on by itself.
@@ -111,21 +118,23 @@ watch(form, (f) => { if (f) void nextTick(toEnd) })
           </li>
         </ul>
         <DiscussionPull v-if="openPr" :discussion="discussion" :busy="busy" @update="openPull()" @recheck="recheck" @merge="merge" />
-        <HandoffForm v-if="form" :key="form" :kind="form" :fallback-title="discussion.title" :draft="() => draft(form!)" :busy="busy" :error="error" @submit="onSubmit" @cancel="form = null" />
+        <HandoffForm v-if="form" :key="`${form} ${written?.title}`" :kind="form" :fallback-title="discussion.title" :draft="async () => written ?? draft(form!)" :busy="busy" :error="error" @submit="onSubmit" @cancel="form = null" />
 
         <div class="discussion-view-composer">
           <DiscussionComposer
             label="Message the agent"
             :placeholder="working ? 'Say something: the agent stops, reads it, and goes on' : 'Reply'"
             :rows="1"
+            attach
             :busy="busy"
             :error="form ? null : error"
             @send="onSend"
           >
             <BaseButton v-if="working || discussion.status === 'waiting_limit'" class="discussion-view-button" :disabled="busy" @click="stop">Stop</BaseButton>
-            <BaseButton v-if="!openPr" class="discussion-view-button" :disabled="!!prBlocked || busy" :title="prBlocked" @click="form = 'pr'">Open PR</BaseButton>
-            <BaseButton class="discussion-view-button" :disabled="busy" @click="form = 'task'">Make a task</BaseButton>
+            <BaseButton v-if="!openPr" class="discussion-view-button" :disabled="!!prBlocked || busy" :title="prBlocked" @click="openForm('pr')">Open PR</BaseButton>
+            <BaseButton class="discussion-view-button" :disabled="busy" @click="openForm('task')">Make a task</BaseButton>
           </DiscussionComposer>
+          <DiscussionStatus :discussion="discussion" class="discussion-view-status" @pick="setModel" />
         </div>
       </template>
     </main>
@@ -149,6 +158,7 @@ watch(form, (f) => { if (f) void nextTick(toEnd) })
 .discussion-view-task-state { flex: none; color: var(--color-text-muted); }
 /* Always in reach at the bottom of the window. */
 .discussion-view-composer { position: sticky; bottom: 0; margin-top: auto; padding: var(--space-2) 0 var(--space-3); background: var(--color-bg); }
+.discussion-view-status { margin-top: var(--space-2); }
 .discussion-view-delete { flex: none; display: flex; align-items: center; gap: var(--space-2); }
 .discussion-view-delete-ask { font-size: var(--text-sm); }
 @media (max-width: 760px) {

@@ -16,6 +16,17 @@ export function ago(iso: string): string {
   return new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' })
 }
 
+/** 950, 3.8k, 1.2M */
+export function count(n: number): string {
+  return n < 1000 ? String(n) : n < 999_950 ? `${(n / 1000).toFixed(1)}k` : `${(n / 1e6).toFixed(1)}M`
+}
+
+/** 12s, 1m 3s */
+export function duration(ms: number): string {
+  const s = Math.round(ms / 1000)
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`
+}
+
 export const STATE_LABEL: Record<TaskState, string> = {
   backlog: 'Backlog',
   speccing: 'Writing spec',

@@ -3,6 +3,7 @@ import { onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AppBar from '@/shared/AppBar.vue'
 import DiscussionComposer from './DiscussionComposer.vue'
+import ModelPicker from './ModelPicker.vue'
 import { useBusy } from '@/shared/useBusy'
 import { useDiscussions } from './useDiscussions'
 import { useRepos } from '@/repos/useRepos'
@@ -19,14 +20,16 @@ const { busy, error, run } = useBusy()
 const reposLoaded = ref(false)
 
 const agent = ref<ProviderName>('claude')
+const model = ref('')
+const effort = ref('')
 // Start with an agent that is signed in.
 watch(usage, (u) => {
   const ready = u?.providers.filter((p) => p.available).map((p) => p.provider) ?? []
   if (ready.length && !ready.includes(agent.value)) agent.value = ready[0]
 }, { immediate: true })
 
-const start = (text: string, done: () => void) => run(async () => {
-  const d = await create({ repoId: current.value!.id, text, agent: agent.value })
+const start = (text: string, done: () => void, images: string[]) => run(async () => {
+  const d = await create({ repoId: current.value!.id, text, images, agent: agent.value, ...(agent.value === 'claude' ? { model: model.value, effort: effort.value } : { model: '', effort: '' }) })
   done()
   await router.push(`/discussions/${d.id}`)
 })
@@ -45,7 +48,7 @@ onMounted(() => load().finally(() => (reposLoaded.value = true)))
     <AppBar :settings-to="current ? `/repos/${current.id}/settings` : undefined" />
     <main class="discussions-view-main">
       <h1 class="discussions-view-title">What do you want to talk about?</h1>
-      <DiscussionComposer v-if="current" label="Start a discussion" placeholder="Ask about the code, think out loud, or try an idea." send-label="Start" :rows="3" :busy="busy" :error="error" @send="start">
+      <DiscussionComposer v-if="current" label="Start a discussion" placeholder="Ask about the code, think out loud, or try an idea." send-label="Start" :rows="3" attach :busy="busy" :error="error" @send="start">
         <select class="discussions-view-select" aria-label="Repository" :value="current.id" @change="select(Number(($event.target as HTMLSelectElement).value))">
           <option v-for="r in repos" :key="r.id" :value="r.id">{{ r.name }}</option>
         </select>
@@ -53,6 +56,7 @@ onMounted(() => load().finally(() => (reposLoaded.value = true)))
           <option value="claude">claude</option>
           <option value="codex">codex</option>
         </select>
+        <ModelPicker v-if="agent === 'claude'" v-model:model="model" v-model:effort="effort" />
       </DiscussionComposer>
       <p v-else-if="reposLoaded" class="discussions-view-empty"><RouterLink to="/">Add a repository</RouterLink> first.</p>
 
@@ -63,7 +67,7 @@ onMounted(() => load().finally(() => (reposLoaded.value = true)))
           <RouterLink class="discussions-view-row" :to="`/discussions/${d.id}`">
             <span class="discussions-view-row-title">{{ d.title }}</span>
             <span class="discussions-view-row-sub">
-              <span v-if="d.status === 'running'" class="discussions-view-pulse" aria-hidden="true" />
+              <span class="discussions-view-dot" :class="`discussions-view-dot--${d.status}`" aria-hidden="true" />
               {{ status(d) }}<template v-if="repos.length > 1"> · {{ repoName(d.repoId) }}</template>
             </span>
             <span v-if="d.pr" class="discussions-view-row-pr" :class="`discussions-view-row-pr--${d.pr.state}`">PR #{{ d.pr.number }} {{ d.pr.state }}</span>
@@ -99,7 +103,10 @@ onMounted(() => load().finally(() => (reposLoaded.value = true)))
 .discussions-view-row-pr { grid-row: 1 / 3; grid-column: 2; padding: 1px var(--space-2); border: 1px solid currentColor; font-size: var(--text-xs); font-weight: 700; }
 .discussions-view-row-pr--merged { color: var(--color-ok); }
 .discussions-view-row-pr--closed { color: var(--color-text-muted); }
-.discussions-view-pulse { width: 7px; height: 7px; background: var(--color-select); animation: discussions-view-pulse 1s steps(2) infinite; }
+.discussions-view-dot { width: 7px; height: 7px; background: var(--color-border); }
+.discussions-view-dot--running { background: var(--color-select); animation: discussions-view-pulse 1s steps(2) infinite; }
+.discussions-view-dot--waiting_limit { background: var(--color-warn); }
+.discussions-view-dot--interrupted { background: var(--color-important); }
 @keyframes discussions-view-pulse { 50% { opacity: 0.2; } }
 @media (max-width: 760px) {
   .discussions-view-main { padding: var(--space-6) var(--space-3); }

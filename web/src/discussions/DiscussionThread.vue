@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import HtmlCard from '@/shared/HtmlCard.vue'
-import { clock } from '@/shared/format'
+import TaskDraft from './TaskDraft.vue'
+import { clock, count, duration } from '@/shared/format'
 import { renderMarkdown } from '@/shared/markdown'
+import { splitTask } from '@shared/taskdraft'
 import { splitHtml } from '@shared/html'
-import type { DiscussionDetail, DiscussionMessage } from '@shared/types'
+import type { DiscussionDetail, DiscussionMessage, HandoffDraft } from '@shared/types'
 
 /** The talk: what you said, what the agent said (with its HTML cards), and its steps folded into one line. */
 const props = defineProps<{ discussion: DiscussionDetail }>()
+const emit = defineEmits<{ task: [draft: HandoffDraft] }>()
 
 type Item = { kind: 'message'; key: number; message: DiscussionMessage } | { kind: 'steps'; key: number; steps: string[] }
 
@@ -47,8 +50,12 @@ const lastSteps = computed(() => items.value.at(-1)?.kind === 'steps')
         <template v-if="it.message.role === 'agent'">
           <template v-for="(p, j) in it.message.parts" :key="j">
             <HtmlCard v-if="p.kind === 'html'" :title="p.title" :url="p.url" />
-            <div v-else-if="p.kind === 'text'" class="discussion-thread-text" v-html="renderMarkdown(p.text)" />
+            <template v-for="s in p.kind === 'text' ? [splitTask(p.text)] : []" v-else :key="s.text">
+              <div v-if="s.text" class="discussion-thread-text" v-html="renderMarkdown(s.text)" />
+              <TaskDraft v-if="s.task" :task="s.task" @open="emit('task', s.task)" />
+            </template>
           </template>
+          <p v-if="it.message.work" class="discussion-thread-work">Worked for {{ duration(it.message.work.ms) }} · {{ count(it.message.work.tokens) }} tokens</p>
         </template>
         <template v-else>
           <span v-if="it.message.role === 'you'" class="discussion-thread-who">you <time>{{ clock(Date.parse(it.message.at)) }}</time></span>
@@ -97,6 +104,8 @@ const lastSteps = computed(() => items.value.at(-1)?.kind === 'steps')
   & :deep(blockquote) { padding-left: var(--space-3); border-left: 2px solid var(--color-border); color: var(--color-text-muted); }
 }
 
+/* What the reply took. */
+.discussion-thread-work { margin: 0; font-family: var(--font-code); font-size: var(--text-xs); color: var(--color-text-muted); }
 .discussion-thread-steps { min-width: 0; font-family: var(--font-code); font-size: var(--text-sm); color: var(--color-text-muted); }
 .discussion-thread-steps-head { display: flex; align-items: center; gap: var(--space-2); min-height: 24px; cursor: pointer; list-style: none; &::-webkit-details-marker { display: none; } &:hover { color: var(--color-text); } }
 .discussion-thread-steps-last { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

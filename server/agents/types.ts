@@ -11,6 +11,8 @@ export interface AgentRequest {
   model?: 'fast' | 'smart'
   /** The model factory.yaml names; wins over `model`. */
   modelName?: string
+  /** Claude only: how hard it thinks (--effort). */
+  effort?: string
   tools: ToolMode
   /** JSON schema the final answer must follow. */
   schema?: object
@@ -32,7 +34,10 @@ export interface AgentResult<T = unknown> {
   data: T
   sessionId: string
   tokens: number
+  /** What the CLI reports: since claude 2.1.277 the whole session so far, not just this call. An estimate, also on a plan. */
   costUsd: number
+  /** 0..100: how full the model's context window is, when the CLI reports it. */
+  context?: number
 }
 
 /** The plan's usage limit was hit. Not an error: the run waits and resumes (SPEC §8.2). */

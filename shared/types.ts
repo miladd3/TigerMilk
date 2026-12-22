@@ -518,6 +518,9 @@ export interface Discussion {
   repoId: number
   title: string
   agent: ProviderName
+  /** Picked for claude; the default when missing. */
+  model?: string
+  effort?: string
   status: DiscussionStatus
   base: string
   branch?: string
@@ -540,6 +543,8 @@ export interface DiscussionMessage {
   /** tool = one step ("Read src/a.ts"); note = something Factory did or saw. */
   role: 'you' | 'agent' | 'tool' | 'note' | 'error'
   parts: ReplyPart[]
+  /** On the last message of a finished reply. */
+  work?: { ms: number; tokens: number }
 }
 
 /** The verify commands, run for the pull request's commit. */
@@ -553,6 +558,8 @@ export interface DiscussionDetail extends Discussion {
   messages: DiscussionMessage[]
   /** The reply being written now; `block` counts replies so late pieces are not mixed up. */
   live: { block: number; text: string }
+  /** Once a reply finished. `context` is 0..100, when the CLI reports it; `costUsd` is the CLI's estimate, 0 when it gives none. */
+  used?: { tokens: number; costUsd: number; context?: number }
   changes: Omit<TaskChange, 'class' | 'locked'>[]
   /** There is code that is not in the pull request yet (or no pull request yet). */
   unpushed: boolean

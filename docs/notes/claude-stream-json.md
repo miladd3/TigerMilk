@@ -16,4 +16,6 @@ Events, one JSON object per line:
 
 `total_cost_usd` is reported even on a plan login; Factory only counts it toward the monthly cap for runs made with an API key.
 
+Since claude 2.1.277 a resumed session's `total_cost_usd` already includes its earlier calls, so discussions show the latest value and never add them up (docs: agent-sdk/cost-tracking). `usage` is per call. Context use: the last main `assistant` message's input + cache tokens, over `modelUsage[model].contextWindow` in the result.
+
 Limit messages seen in the wild (handled by `server/agents/limits.ts`): `Claude AI usage limit reached|<epoch seconds>`, `You've hit your limit · resets 2pm`, plus relative forms like "try again in 45 minutes".

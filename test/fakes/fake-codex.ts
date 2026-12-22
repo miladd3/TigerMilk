@@ -86,7 +86,7 @@ rl.on('line', (line) => {
     send({ method: 'item/completed', params: { threadId, turnId, item: { type: 'commandExecution', command: 'ls' } } })
     send({ method: 'item/agentMessage/delta', params: { threadId, turnId, itemId: 'm1', delta: result.result } })
     send({ method: 'item/completed', params: { threadId, turnId, item: { type: 'agentMessage', id: 'm1', text: result.result, phase: 'final_answer' } } })
-    send({ method: 'thread/tokenUsage/updated', params: { threadId, turnId, tokenUsage: { total: { totalTokens: 321 } } } })
+    send({ method: 'thread/tokenUsage/updated', params: { threadId, turnId, tokenUsage: { total: { totalTokens: 321 }, last: { totalTokens: 321 }, modelContextWindow: 3210 } } })
     send({ method: 'account/rateLimits/updated', params: { rateLimits: { primary: { usedPercent: 20, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 3600 } } } })
     return send({ method: 'turn/completed', params: { threadId, turn: { id: turnId, status: 'completed', error: null, items: [] } } })
   }

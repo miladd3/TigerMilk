@@ -1,7 +1,8 @@
 // Discussions (SPEC §6.5): talk freely to an agent about a repo, then open a pull request from the code it
 // changed, or make a task for the pipeline. Each discussion has its own worktree and one agent session.
-import { existsSync, mkdirSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import * as connect from '../setup/connect.ts'
 import * as db from '../shared/db.ts'
 import * as git from '../shared/git.ts'
@@ -24,6 +25,7 @@ import { interactive, providers } from '../agents/index.ts'
 import { defaultModel } from '../agents/model.ts'
 import { LimitError } from '../agents/types.ts'
 import { splitHtml, pageTitle } from '../../shared/html.ts'
+import { CLAUDE_MODELS, EFFORTS } from '../../shared/models.ts'
 import type {
   Decision, Discussion, DiscussionChecks, DiscussionDetail, DiscussionMessage, DiscussionStatus, FactoryConfig, HandoffDraft,
   ProviderName, Repo, Task, TaskState,
@@ -38,8 +40,11 @@ interface Row {
   pushed_sha: string | null; review_key: string | null; checks: string | null; created_at: string; updated_at: string
   /** The chat about this task's spec: read only, in the repo itself, without a worktree. */
   task_id: number | null
+  model: string | null; effort: string | null
 }
-interface MessageRow { id: number; role: DiscussionMessage['role']; text: string; answered: number; at: string }
+interface MessageRow { id: number; role: DiscussionMessage['role']; text: string; answered: number; at: string; work: string | null }
+/** What a finished reply took. The cost is the session's so far, the rest is this reply's. */
+interface Work { ms: number; tokens: number; costUsd: number; context?: number }
 
 function row(id: number): Row {
   const r = db.get<Row>('SELECT * FROM discussions WHERE id = ?', id)
@@ -49,7 +54,7 @@ function row(id: number): Row {
 const messages = (id: number) => db.all<MessageRow>('SELECT * FROM discussion_messages WHERE discussion_id = ? ORDER BY id', id)
 
 const toDiscussion = (r: Row): Discussion => ({
-  id: r.id, repoId: r.repo_id, title: r.title, agent: r.agent, status: r.status, base: r.base, branch: r.branch ?? undefined,
+  id: r.id, repoId: r.repo_id, title: r.title, agent: r.agent, model: r.model ?? undefined, effort: r.effort ?? undefined, status: r.status, base: r.base, branch: r.branch ?? undefined,
   limitUntil: r.limit_until ?? undefined,
   pr: r.pr_number ? { number: r.pr_number, url: r.pr_url ?? '', state: r.pr_state ?? 'open' } : undefined,
   createdAt: r.created_at, updatedAt: r.updated_at,
@@ -110,9 +115,12 @@ export async function detail(id: number): Promise<DiscussionDetail> {
   const repo = repos.byId(r.repo_id)
   const cfg = await repos.config(repo.path)
   const l = live.get(id)
+  const said = messages(id).map((m) => ({ ...m, work: m.work ? (JSON.parse(m.work) as Work) : undefined }))
+  const works = said.flatMap((m) => m.work ?? [])
   return {
     ...toDiscussion(r), repo,
-    messages: messages(id).map((m) => ({ id: m.id, at: m.at, role: m.role, parts: m.role === 'agent' ? htmlcard.parts(m.id, m.text) : [{ kind: 'text', text: m.text }] })),
+    used: works.length ? { ...works.at(-1)!, tokens: works.reduce((n, w) => n + w.tokens, 0) } : undefined,
+    messages: said.map((m) => ({ id: m.id, work: m.work, at: m.at, role: m.role, parts: m.role === 'agent' ? htmlcard.parts(m.id, m.text) : [{ kind: 'text', text: m.text }] })),
     live: { block: l?.block ?? 0, text: l?.text ?? '' },
     changes: r.worktree && existsSync(r.worktree) ? await git.worktreeChanges(r.worktree, r.base) : [],
     unpushed: await unpushed(r),
@@ -229,9 +237,11 @@ async function answer(id: number, note?: Note): Promise<void> {
         const cfg = await repos.config(repoPath)
         const own = prompts.read(repoPath).set
         upTo = p.upTo
-        await providers[r.agent].run({
+        const began = Date.now()
+        const { tokens, costUsd, context } = await providers[r.agent].run({
           cwd, persist: true, tools: r.task_id ? 'read' : 'discuss', system: prompts.text(own, r.task_id ? 'spec-chat' : 'discussion'),
-          modelName: (r.task_id && r.agent === cfg.agents.spec && cfg.models.spec) || defaultModel(cfg, r.agent), prompt: p.prompt, resume: r.session_id ?? undefined, signal: me.abort.signal,
+          effort: r.effort ?? undefined,
+          modelName: r.model ?? ((r.task_id && r.agent === cfg.agents.spec && cfg.models.spec) || defaultModel(cfg, r.agent)), prompt: p.prompt, resume: r.session_id ?? undefined, signal: me.abort.signal,
           onSession: (s) => { if (mine()) db.run('UPDATE discussions SET session_id = ? WHERE id = ?', s, id) },
           onDelta: (t) => { if (mine()) onDelta(id, t) },
           onLog: (kind, text) => {
@@ -240,6 +250,8 @@ async function answer(id: number, note?: Note): Promise<void> {
             add(id, kind === 'text' ? 'agent' : kind === 'tool' ? 'tool' : 'note', text.replaceAll(`${cwd}/`, ''))
           },
         })
+        const work: Work = { ms: Date.now() - began, tokens, costUsd, context }
+        if (mine()) db.run("UPDATE discussion_messages SET work = ? WHERE id = (SELECT MAX(id) FROM discussion_messages WHERE discussion_id = ? AND role = 'agent' AND id > ?)", JSON.stringify(work), id, upTo)
       },
     })
     if (!mine()) return
@@ -291,16 +303,62 @@ function checkText(text: unknown): string {
   return text.trim().slice(0, 50_000)
 }
 
-export async function create(input: { repoId: number; text: string; agent?: ProviderName }): Promise<Discussion> {
+const IMAGE_DIR = '.factory-images'
+
+/** Put pasted images (data URLs) in the worktree, where the agent can open them. Returns the text that names them. */
+async function saveImages(id: number, images: unknown): Promise<string> {
+  if (images === undefined) return ''
+  if (!Array.isArray(images) || images.length > 5) throw new HttpError(400, 'attach up to 5 images')
+  const files = images.map((url) => {
+    const m = /^data:image\/(png|jpeg|gif|webp);base64,/.exec(url)
+    if (!m) throw new HttpError(400, 'images must be PNG, JPEG, GIF or WebP')
+    if (url.length > 14_000_000) throw new HttpError(413, 'an image can be up to 10 MB')
+    return { name: `${randomBytes(4).toString('hex')}.${m[1]}`, data: Buffer.from(url.slice(m[0].length), 'base64') }
+  })
+  if (!files.length) return ''
+  notSpecChat(id)
+  const { worktree } = row(id)
+  if (turns.has(id) && !(worktree && existsSync(worktree))) throw new HttpError(409, 'the discussion is still starting: send the image in a moment')
+  const dir = join(await ensureWorktree(id), IMAGE_DIR)
+  mkdirSync(dir, { recursive: true })
+  // The folder ignores itself, so images never count as changed code or end up in the pull request.
+  writeFileSync(join(dir, '.gitignore'), '*\n')
+  for (const f of files) writeFileSync(join(dir, f.name), f.data)
+  return `\n\nAttached images: ${files.map((f) => `${IMAGE_DIR}/${f.name}`).join(', ')}`
+}
+
+function checkModel(agent: ProviderName, input: { model?: unknown; effort?: unknown }): Pick<Row, 'model' | 'effort'> {
+  const pick = (v: unknown, allowed: readonly string[], name: string) => {
+    if (v === undefined || v === null || v === '') return null
+    if (agent !== 'claude') throw new HttpError(400, `${name} can only be picked for claude`)
+    if (!allowed.includes(v as string)) throw new HttpError(400, `${name} must be one of ${allowed.join(', ')}`)
+    return v as string
+  }
+  return { model: pick(input.model, CLAUDE_MODELS, 'model'), effort: pick(input.effort, EFFORTS, 'effort') }
+}
+
+/** From the next answer on. */
+export function setModel(id: number, input: { model?: unknown; effort?: unknown }): Discussion {
+  patch(id, checkModel(row(id).agent, input))
+  return toDiscussion(row(id))
+}
+
+export async function create(input: { repoId: number; text: string; agent?: ProviderName; model?: string; effort?: string; images?: string[] }): Promise<Discussion> {
   const text = checkText(input.text)
   const repo = repos.byId(Number(input.repoId))
   const agent = input.agent ?? (await repos.config(repo.path)).agents.default
   if (!(agent in providers)) throw new HttpError(400, 'agent must be claude or codex')
+  const { model, effort } = checkModel(agent, input)
   const first = text.split('\n')[0]
   const title = first.length > 80 ? `${first.slice(0, 77).replace(/\s+\S*$/, '')}…` : first
-  const id = db.run('INSERT INTO discussions (repo_id, title, agent, status, base, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    repo.id, title, agent, 'idle', repo.defaultBranch, db.now(), db.now())
-  add(id, 'you', text)
+  const id = db.run('INSERT INTO discussions (repo_id, title, agent, model, effort, status, base, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    repo.id, title, agent, model, effort, 'idle', repo.defaultBranch, db.now(), db.now())
+  try {
+    add(id, 'you', text + await saveImages(id, input.images))
+  } catch (e) {
+    await remove(id)
+    throw e
+  }
   void answer(id)
   return toDiscussion(row(id))
 }
@@ -337,8 +395,8 @@ function notSpecChat(id: number) {
 }
 
 /** Say something. While the agent is answering, it is stopped and goes on with the message in mind. */
-export function send(id: number, input: unknown): Promise<Discussion> {
-  const text = checkText(input)
+export async function send(id: number, input: unknown, images?: unknown): Promise<Discussion> {
+  const text = checkText(input) + await saveImages(id, images)
   if (busy.has(id)) throw new HttpError(409, 'wait until the pull request is ready')
   const r = row(id)
   add(id, 'you', text)
@@ -347,7 +405,7 @@ export function send(id: number, input: unknown): Promise<Discussion> {
     turn.steered = true
     turn.abort.abort()
   } else if (!turn && r.status !== 'waiting_limit') void answer(id)
-  return Promise.resolve(toDiscussion(row(id)))
+  return toDiscussion(row(id))
 }
 
 export function stop(id: number): Discussion {

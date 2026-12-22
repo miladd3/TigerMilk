@@ -119,6 +119,11 @@ addColumn('tasks', 'blocked_step', 'TEXT')
 addColumn('runs', 'no_agent', 'INTEGER')
 /** Set on the chat about a task's spec: it only reads, and it is not in the list of discussions. */
 addColumn('discussions', 'task_id', 'INTEGER')
+/** Picked by you for a claude discussion; null = the default. */
+addColumn('discussions', 'model', 'TEXT')
+addColumn('discussions', 'effort', 'TEXT')
+/** What a finished reply took (JSON, discussions.ts Work), on its last message. */
+addColumn('discussion_messages', 'work', 'TEXT')
 /** The spec as the agent wrote it, before the human edited it on the page. */
 addColumn('specs', 'original', 'TEXT')
 /** Which spec_drafts row (n) the spec is; null for specs from before drafts were kept. */

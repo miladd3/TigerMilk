@@ -229,9 +229,10 @@ switch (kind) {
     break
   // Asked to fix something it changes a file, asked for a page it draws one, otherwise it just talks.
   case 'discuss': {
-    const said = prompt.split('\n\n').at(-1)!
+    const said = prompt.replace(/\n\nAttached images: .*$/, '').split('\n\n').at(-1)!
     if (step.writeFiles || /\bfix\b/i.test(said)) write(step.writeFiles ?? { 'src/billing/feature.ts': `export const attempts = ${nth}\n` })
     text = step.text ?? (/\bpage\b/i.test(said) ? `Here it is.\n\n\`\`\`html\n${PAGE}\n\`\`\`\n\nThe wait doubles each time.`
+      : /\bmake a task\b/i.test(said) ? 'Here is a draft.\n\n````factory-task\nCap the retry wait\n\nNever wait more than 8 s.\n````'
       : /\bfix\b/i.test(said) ? 'Fixed in `src/billing/feature.ts`.'
       : resume ? 'Yes, that works too.' : 'It **retries** up to 3 times.\n\n| Try | Wait |\n| --- | --- |\n| 1 | 1 s |\n| 2 | 2 s |')
     stream(text)
@@ -246,9 +247,10 @@ switch (kind) {
 }
 if (step.output !== undefined) data = step.output
 if (data !== undefined) text = JSON.stringify(data)
-out({ type: 'assistant', message: { content: [{ type: 'text', text }] }, session_id: session })
+out({ type: 'assistant', message: { model: 'fake', content: [{ type: 'text', text }], usage: { input_tokens: 100, cache_read_input_tokens: 7900, output_tokens: 1 } }, session_id: session })
 out({ type: 'result', subtype: 'success', is_error: false, result: text, structured_output: data, session_id: session,
-  usage: { input_tokens: 100, output_tokens: 50 }, total_cost_usd: 0.01 })
+  // Like the real CLI, a resumed session's cost goes on from its earlier calls.
+  usage: { input_tokens: 100, output_tokens: 50 }, total_cost_usd: 0.01 * (previous.filter((c) => c.session === session).length + 1), modelUsage: { fake: { contextWindow: 200_000 } } })
 if (step.action === 'linger') {
   const child = spawn('sleep', ['600'], { stdio: ['ignore', 'inherit', 'inherit'] })
   writeFileSync(join(dir, 'linger.pid'), `${process.pid} ${child.pid}`)
