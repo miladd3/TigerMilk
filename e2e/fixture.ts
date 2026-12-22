@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, type Page, type TestInfo } from '@playwright/test'
 
-export interface Fixture { shop: string; pipe: string; slug: string; talk: { pipe: string; slug: string } }
+export interface Fixture { shop: string; pipe: string; slug: string; talk: { pipe: string; slug: string }; chat: { pipe: string; slug: string } }
 
 export function fixture(info: TestInfo): Fixture {
   const all = JSON.parse(readFileSync(join(import.meta.dirname, '.fixture.json'), 'utf8'))
