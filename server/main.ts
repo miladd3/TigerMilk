@@ -15,8 +15,10 @@ setInterval(() => {
   void discussions.pollMerged()
 }, env.prPollMs).unref()
 
-createApp().listen(env.port, env.host, () => {
-  console.log(`factory on http://${env.host}:${env.port}  (data: ${env.dataDir})`)
+const server = createApp().listen(env.port, env.host, () => {
+  // PORT=0 lets the system pick a free port, so print the one it picked.
+  const { port } = server.address() as { port: number }
+  console.log(`factory on http://${env.host}:${port}  (data: ${env.dataDir})`)
   if (!auth.required() && env.host !== '127.0.0.1' && env.host !== 'localhost')
     console.warn('[factory] listening beyond localhost without FACTORY_PASSWORD: put it behind Tailscale or set a password')
 })
