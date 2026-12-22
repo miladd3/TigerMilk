@@ -35,7 +35,8 @@ test('a repo replaces a prompt; mistakes are reported and the default stays', ()
   const repo = mkdtempSync(join(tmpdir(), 'prompts-'))
   assert.deepEqual(read(repo), { set: none, problems: [] })
   writeFiles(repo, {
-    '.factory/prompts/labels.md': 'Name {{symbols}}\r\n',
+    '.factory/prompts/why.md': 'Why {{file}}? {{diff}}\r\n',
+    '.factory/prompts/labels.md': 'A prompt Factory no longer has: {{symbols}}',
     '.factory/prompts/ai-review.md': '{{spec}} {{dif}}',
     '.factory/prompts/speck.md': 'x',
     '.factory/prompts/README.md': 'ours',
@@ -46,7 +47,7 @@ test('a repo replaces a prompt; mistakes are reported and the default stays', ()
   symlinkSync(outside, join(repo, '.factory/prompts/discussion.md'))
   const step = { name: 'a', after: 'implement', tools: 'read', on_fail: 'implement' } as const
   const { set, problems } = read(repo, [{ ...step, prompt: '.factory/steps/a.md' }, { ...step, name: 'b', prompt: '.factory/steps/b.md' }])
-  assert.deepEqual(set, { own: { labels: 'Name {{symbols}}\n' }, steps: { a: 'Look.' } })
+  assert.deepEqual(set, { own: { why: 'Why {{file}}? {{diff}}\n' }, steps: { a: 'Look.' } })
   const all = problems.join('\n')
   assert.match(all, /ai-review\.md: a line with only ---/)
   assert.match(all, /ai-review\.md: \{\{diff\}\} is missing/)

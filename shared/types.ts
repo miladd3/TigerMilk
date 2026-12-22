@@ -1,9 +1,9 @@
 // Types shared by the server and the web UI.
 
 export type FileClass = 'important' | 'boring'
-export type ClassSource = 'rule' | 'default' | 'ai' | 'human'
+/** generated: `.gitattributes` marks the file `linguist-generated`, so it stays boring and the AI skips it. */
+export type ClassSource = 'rule' | 'default' | 'ai' | 'human' | 'generated'
 export type FileStatus = 'added' | 'modified' | 'deleted' | 'renamed'
-export type ChangeKind = 'added' | 'changed' | 'used'
 export type Language = 'typescript' | 'javascript' | 'python' | 'rust' | 'yaml' | 'text'
 export type ProviderName = 'claude' | 'codex'
 /** What the spec agent writes its page in. */
@@ -36,7 +36,7 @@ export type SkippableStage = 'spec' | 'ai_review'
 export interface FactoryConfig {
   version: 1
   agents: { default: ProviderName; spec: ProviderName; implement: ProviderName; review: ProviderName }
-  /** Models by name, where factory.yaml sets one (`spec: { use: claude, model: opus }`). fast: labels and overview. */
+  /** Models by name, where factory.yaml sets one (`spec: { use: claude, model: opus }`). fast: the background passes of the review. */
   models: { default?: string; spec?: string; implement?: string; review?: string; fast?: string }
   steps: PipelineStep[]
   skip: SkippableStage[]
@@ -107,6 +107,67 @@ export interface ReviewRef {
   head: string
 }
 
+/** One unbroken run of changed lines in an edited file. */
+export interface Block {
+  /** B1, B2, … per file */
+  id: string
+  /** Added lines in the new file, 1-based and inclusive. Nothing added: `endLine` is `startLine - 1`, and the
+   *  removed lines were just before `startLine`. */
+  startLine: number
+  endLine: number
+}
+
+/** Why a change was made (AI), checked against the code. */
+export interface Note {
+  /** The blocks it explains. Empty for a key behavior of a new file. */
+  blocks: string[]
+  title: string
+  text: string
+  /** A line of the code that shows it, as it is in the code. */
+  evidence?: string
+  /** Where to look in the new file. */
+  line?: number
+  /** A guess: the AI wasn't sure, or the line it quoted isn't in the code. */
+  likely: boolean
+}
+
+export interface FileNotes {
+  notes: Note[]
+  /** Blocks the AI left out because they're obvious, e.g. imports. */
+  skipped: string[]
+}
+
+export type AgentName = ProviderName | 'copilot'
+
+/** Something the human asked a coding agent: on a Factory task or discussion, or in a session on this machine. */
+export interface AgentPrompt {
+  /** P1, P2, … in the order they were asked. */
+  id: string
+  agent: AgentName
+  text: string
+  /** ISO time, when known. */
+  at: string
+  session: string
+  /** How many changed files it wrote part of (0: it changed nothing in this diff, e.g. a question). */
+  files: number
+}
+
+/** Where a file's changes came from, matched line by line against the agent's edits. */
+export interface FileAsk {
+  /** The prompts that wrote part of it, in order. */
+  prompts: string[]
+  /** Each change block (B1…, or B1 for a new file) → the prompt that wrote it, or null: no agent session wrote it. */
+  blocks: Record<string, string | null>
+  /** Added lines inside a change the agent wrote that no agent edit wrote (up to 5 per change), by change block. */
+  extra?: Record<string, string[]>
+  /** Share of its changed lines that an agent wrote, 0 to 1. */
+  fromAgent: number
+  /** The AI's check against the prompts. `asked: false`: the change does something nobody asked for. */
+  scope?: { asked: boolean; reason: string }
+}
+
+export type PassStatus = 'pending' | 'done' | 'error'
+
 export interface ChangedFile {
   path: string
   oldPath?: string
@@ -120,7 +181,17 @@ export interface ChangedFile {
   ruleClass: FileClass
   aiReason?: string
   summary?: string
+  /** Marked `linguist-generated` in `.gitattributes`: left out of the AI's diff and notes. */
+  generated?: boolean
+  /** Why the change needed this file, in simple words (AI). */
+  why?: string
+  /** Notes on an edited file's blocks, or the key behaviors of a new file. Missing: nobody explained it yet. */
+  notes?: FileNotes
+  /** How many change blocks it has (0 for new and deleted files). */
+  blockCount: number
   reviewed: boolean
+  /** Missing when it isn't known that an agent wrote any of the change. */
+  ask?: FileAsk
 }
 
 export type GateMode = FactoryConfig['gates']['code_review']
@@ -138,25 +209,25 @@ export interface Review {
   commits: { sha: string; subject: string; body: string }[]
   files: ChangedFile[]
   overview?: { overall: string; boringSummary: string }
-  aiStatus: 'pending' | 'done' | 'error'
+  aiStatus: PassStatus
   aiError?: string
-  labelsStatus: 'pending' | 'done' | 'error'
+  /** The notes on the edits of the important files. */
+  notesStatus: PassStatus
+  notesError?: string
+  /** What the human asked the agents that wrote this change. Empty: not known. */
+  prompts: AgentPrompt[]
+  /** Where the prompts are from: a Factory task, or the agents' session logs on this machine. */
+  promptSource: 'task' | 'logs'
+  /** 'pending' while the prompts are being found. */
+  askStatus: 'pending' | 'done'
+  /** The AI's check of each file against the prompts. 'off' when there are none. */
+  scopeStatus: PassStatus | 'off'
   /** Which files must be marked reviewed before Approve (from gates.code_review). */
   gate: GateMode
   approval?: { decision: Decision; at: string; comment?: string }
 }
 
 export type Decision = 'approved' | 'changes_requested'
-
-export interface SymbolInfo {
-  name: string
-  kind: string
-  file: string
-  /** 1-based, inclusive */
-  startLine: number
-  endLine: number
-  change: ChangeKind
-}
 
 export interface RemovedBlock {
   /** Show the removed lines just before this 1-based line of the new file (lines+1 = at end). */
@@ -170,28 +241,10 @@ export interface FileView {
   content: string
   addedLines: number[]
   removed: RemovedBlock[]
-  symbols: SymbolInfo[]
-  /** Identifiers in this file that code intel can resolve (hoverable). */
-  knownSymbols: string[]
+  /** Change blocks of an edited file. */
+  blocks: Block[]
   /** Binary content is not shown. */
   binary?: boolean
-}
-
-export interface SymbolLabel {
-  file: string
-  symbol: string
-  word: string
-  sentence: string
-  change: ChangeKind
-  /** pass = separate pass over the diff, agent = written by the implementing agent, on_demand = on hover. */
-  source: 'pass' | 'agent' | 'on_demand'
-}
-
-export interface HoverInfo {
-  symbol: string
-  definedIn?: { file: string; line: number }
-  change: ChangeKind
-  label?: SymbolLabel
 }
 
 export interface AskMessage {
@@ -200,10 +253,16 @@ export interface AskMessage {
   at: string
 }
 
-export interface AskThread {
-  id: number
+/** What a question is about: a change (`blocks`), a whole file (no `symbol`), or a name (older notes). */
+export interface AskTarget {
   file: string
+  /** The change's title or the name. Empty for a whole file. */
   symbol: string
+  blocks?: string[]
+}
+
+export interface AskThread extends AskTarget {
+  id: number
   messages: AskMessage[]
   updatedAt: string
 }
@@ -466,7 +525,7 @@ export interface ReviewComment {
   file: string
   /** 1-based line in the new file, for a comment on a line. */
   line?: number
-  /** The name it is about, for a fix from a hover card or an Ask thread. */
+  /** The change or name it is about, for a fix from a change's card or an Ask thread. */
   symbol?: string
   text: string
   source: 'line' | 'symbol' | 'ask'

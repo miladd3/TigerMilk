@@ -1,10 +1,10 @@
-// Change requests on a review ("Fix this"): on a line, on a name, or from an Ask thread. Open ones go to the
+// Change requests on a review ("Fix this"): on a line, on a change, or from an Ask thread. Open ones go to the
 // agent with the next Request changes, and block Approve until then.
 import { computed, ref } from 'vue'
 import { deleteJson, getJson, postJson } from '@/lib/http'
 import type { ReviewComment } from '@shared/types'
 
-/** Where a new fix points: a line, or a name (from the hover card or an Ask thread). */
+/** Where a new fix points: a line, a change (its first line and title), or what an Ask thread is about. */
 export type FixTarget = { file: string; line?: number; symbol?: string; source: ReviewComment['source'] }
 
 export function useComments(key: () => string | undefined) {

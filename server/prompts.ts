@@ -29,8 +29,11 @@ export const PROMPTS = {
   'resume-changes': { needs: [] },
   // the review page
   overview: { needs: ['files', 'diff'], may: ['intent'] },
-  labels: { needs: ['symbols'], may: ['intent'] },
-  ask: { role: true, needs: ['question'], may: ['symbol', 'file', 'where', 'intent', 'code', 'callers', 'callees', 'diff'] },
+  notes: { needs: ['diffs'], may: ['intent'] },
+  behaviors: { needs: ['diff'], may: ['intent'] },
+  why: { needs: ['diff'], may: ['file', 'verb', 'intent', 'files'] },
+  scope: { needs: ['asked', 'files'], may: ['spec'] },
+  ask: { role: true, needs: ['question'], may: ['subject', 'about', 'intent', 'diff', 'file', 'symbol', 'where', 'code', 'callers', 'callees'] },
   flow: { role: true, needs: ['question'], may: ['intent', 'files'] },
   // discussions
   discussion: { needs: [] },
@@ -39,6 +42,9 @@ export const PROMPTS = {
   'discussion-pr': { needs: ['discussion'], may: ['files'] },
   'discussion-task': { needs: ['discussion'], may: ['files', 'base'] },
 } satisfies Record<string, Def>
+
+/** Prompts of earlier versions. A repo may still have its own copy: it does nothing, and it is no mistake. */
+const RETIRED = ['labels']
 
 export type PromptId = keyof typeof PROMPTS
 const isPrompt = (id: string): id is PromptId => Object.hasOwn(PROMPTS, id)
@@ -94,6 +100,7 @@ export function read(repoPath: string, steps: PipelineStep[] = []): { set: Promp
     if (f.startsWith('.') || f === 'README.md') continue
     const path = `.factory/prompts/${f}`
     const id = f.replace(/\.md$/, '')
+    if (f.endsWith('.md') && RETIRED.includes(id)) continue
     if (!f.endsWith('.md') || !isPrompt(id)) {
       problems.push(`${path}: there is no prompt with this name (${Object.keys(PROMPTS).join(', ')})`)
       continue

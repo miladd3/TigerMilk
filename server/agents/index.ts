@@ -1,4 +1,4 @@
-// Provider registry and the helper for interactive calls (hover, Ask, flow).
+// Provider registry and the helper for interactive calls (Ask, flow, explanations).
 import { createClaude } from './claude.ts'
 import { createCodex } from './codex.ts'
 import * as usage from '../usage.ts'

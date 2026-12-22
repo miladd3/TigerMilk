@@ -19,14 +19,16 @@ export function useReview() {
     return r.gate === 'all' ? r.files : important.value
   })
   const reviewedCount = computed(() => required.value.filter((f) => f.reviewed).length)
+  /** The AI is still deciding which files are important. */
+  const checking = computed(() => review.value?.aiStatus === 'pending')
   /** The AI may still raise boring files to important (SPEC §7); the server refuses Approve until it's done. */
-  const waitingForAi = computed(() => review.value?.gate === 'important_only' && review.value.aiStatus === 'pending')
+  const waitingForAi = computed(() => review.value?.gate === 'important_only' && checking.value)
   const canApprove = computed(() => !waitingForAi.value && required.value.length === reviewedCount.value)
 
   function poll() {
     clearTimeout(timer)
     const r = review.value
-    if (!r || (r.aiStatus !== 'pending' && r.labelsStatus !== 'pending')) return
+    if (!r || ![r.aiStatus, r.notesStatus, r.askStatus, r.scopeStatus].includes('pending')) return
     timer = setTimeout(async () => {
       review.value = await getJson<Review>(`/reviews/${r.key}`).catch(() => review.value)
       poll()
@@ -62,7 +64,13 @@ export function useReview() {
     poll()
   }
 
-  return { review, error, loading, important, boring, required, reviewedCount, canApprove, waitingForAi, open, update, decide, retryAi }
+  /** An explanation asked for by hand arrived: show it without a reload. */
+  function learn(path: string, patch: Partial<ChangedFile>) {
+    const f = review.value?.files.find((x) => x.path === path)
+    if (f) Object.assign(f, patch)
+  }
+
+  return { review, error, loading, important, boring, required, reviewedCount, canApprove, checking, waitingForAi, open, update, decide, retryAi, learn }
 }
 
 export function useFileView(key: () => string | undefined) {

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect, type Page, type TestInfo } from '@playwright/test'
+import { expect, type Locator, type Page, type TestInfo } from '@playwright/test'
 
 export interface Fixture { shop: string; pipe: string; slug: string; talk: { pipe: string; slug: string }; chat: { pipe: string; slug: string } }
 
@@ -41,4 +41,13 @@ export async function createTask(page: Page, title: string) {
   await page.getByRole('button', { name: 'Start', exact: true }).click()
   await expect(page).toHaveURL(/\/tasks\/\d+$/)
   await expect(page.getByRole('heading', { level: 1 })).toContainText(title)
+}
+
+/** Point at a line of code, or tap it. Playwright may scroll a long line sideways first, and scrolling closes the
+ *  card of a change, so the mouse then moves once more, like a hand does. */
+export async function pointAt(page: Page, line: Locator, mobile: boolean) {
+  if (mobile) return line.tap()
+  await line.hover()
+  const box = (await line.boundingBox())!
+  await page.mouse.move(box.x + 120, box.y + box.height / 2)
 }

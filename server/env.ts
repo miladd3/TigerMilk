@@ -31,9 +31,9 @@ export const env = {
     smart: process.env.FACTORY_MODEL_SMART ?? 'sonnet',
     codex: process.env.FACTORY_MODEL_CODEX || undefined,
   },
-  /** Interactive (hover/ask/flow) calls that may run at once, on top of background runs. */
+  /** Interactive (ask/flow/explain) calls that may run at once, on top of background runs. */
   maxInteractive: Number(process.env.FACTORY_MAX_INTERACTIVE ?? 3),
-  /** Discussions that may answer at once; they have their own slots, so a long answer never blocks hover or Ask. */
+  /** Discussions that may answer at once; they have their own slots, so a long answer never blocks Ask. */
   maxDiscussions: Number(process.env.FACTORY_MAX_DISCUSSIONS ?? 2),
   /** Token budget of one plan window, used only to estimate usage when the CLI doesn't report it. */
   windowTokens: Number(process.env.FACTORY_WINDOW_TOKENS ?? 0) || undefined,

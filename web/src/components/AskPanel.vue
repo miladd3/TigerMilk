@@ -2,11 +2,14 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import BaseButton from './BaseButton.vue'
 import { renderMarkdown } from '@/lib/markdown'
-import type { AskThread, ReviewComment } from '@shared/types'
+import type { AskTarget, AskThread, ReviewComment } from '@shared/types'
+import { targetKey } from '@/composables/useAsk'
 import type { FixTarget } from '@/composables/useComments'
 
 const props = defineProps<{
-  active: { file: string; symbol: string } | null
+  active: AskTarget | null
+  /** The file being read, to offer asking about it. */
+  openFile?: string
   thread?: AskThread
   threads: AskThread[]
   sending: boolean
@@ -15,8 +18,6 @@ const props = defineProps<{
   sendError?: string | null
   /** Increments each time the user asks to focus the input. */
   focusRequest: number
-  /** What the active symbol does, shown under its name (hover isn't available on touch screens). */
-  label?: { word: string; sentence: string } | null
   /** Asking for a fix: where it points. Shown instead of the Ask thread while set. */
   fix?: FixTarget | null
   comments?: ReviewComment[]
@@ -26,8 +27,8 @@ const props = defineProps<{
   canSendFixes?: boolean
 }>()
 const emit = defineEmits<{
-  send: [question: string]; focus: [file: string, symbol: string]; close: []; dismiss: []
-  addFix: [text: string]; removeFix: [id: number]; gotoFix: [c: ReviewComment]; fixFrom: [file: string, symbol: string]
+  send: [question: string]; focus: [about: AskTarget]; close: []; dismiss: []
+  addFix: [text: string]; removeFix: [id: number]; gotoFix: [c: ReviewComment]; fixFrom: [about: AskTarget]
   closeFix: []; sendFixes: []
 }>()
 
@@ -57,12 +58,17 @@ watch(fixKey, async (k) => {
   fixInput.value?.focus({ preventScroll: true })
 })
 
-const SUGGESTIONS = ['What does this do, in plain words?', 'Why did this change?', 'What could break?']
+const baseName = (path: string) => path.split('/').pop()!
+const isFile = computed(() => !!props.active && !props.active.symbol)
+const kicker = computed(() => (props.active?.blocks ? 'Ask about this change' : isFile.value ? 'Ask about this file' : 'Ask about'))
+const suggestions = computed(() => isFile.value
+  ? ['What should I check first?', 'How does it work, step by step?', 'What could break?']
+  : ['What could break?', 'Give me an example', 'Is there a simpler way?'])
 const draft = ref('')
 const input = ref<HTMLTextAreaElement>()
 const scroller = ref<HTMLElement>()
-/** Changes whenever a different name is opened, so the panel replays its entrance. */
-const activeKey = computed(() => fixKey.value ?? (props.active ? `${props.active.file}|${props.active.symbol}` : 'notes'))
+/** Changes whenever something else is opened, so the panel replays its entrance. */
+const activeKey = computed(() => fixKey.value ?? (props.active ? targetKey(props.active) : 'notes'))
 
 function submit(q = draft.value) {
   const text = q.trim()
@@ -83,7 +89,7 @@ function focusInput() {
   requestAnimationFrame(() => (flash.value = true))
 }
 
-// Same name re-clicked: no slide-in runs, so focus now. A new name focuses after its slide-in (@after-enter).
+// Same subject again: no slide-in runs, so focus now. A new one focuses after its slide-in (@after-enter).
 watch(() => props.focusRequest, async () => {
   await nextTick()
   if (input.value?.isConnected) focusInput()
@@ -102,8 +108,8 @@ watch(() => [props.thread?.messages.length, props.pendingQuestion, props.sendErr
         <header class="ask-panel-header">
           <div class="ask-panel-title">
             <span class="ask-panel-kicker">Ask for a fix</span>
-            <code class="ask-panel-symbol">{{ fix.line ? `line ${fix.line}` : fix.symbol }}</code>
-            <span class="ask-panel-file">{{ fix.file }}</span>
+            <span class="ask-panel-symbol">{{ fix.symbol || (fix.line ? `Line ${fix.line}` : baseName(fix.file)) }}</span>
+            <span class="ask-panel-file">{{ fix.file }}{{ fix.line ? `:${fix.line}` : '' }}</span>
           </div>
           <button class="ask-panel-close" type="button" aria-label="Back to notes" @click="emit('closeFix')">✕</button>
         </header>
@@ -125,7 +131,7 @@ watch(() => [props.thread?.messages.length, props.pendingQuestion, props.sendErr
             v-model="fixDraft"
             class="ask-panel-input"
             rows="3"
-            :placeholder="fix.line ? `What should change on line ${fix.line}?` : `What should change about ${fix.symbol}?`"
+            :placeholder="fix.symbol || !fix.line ? 'What should change about it?' : `What should change on line ${fix.line}?`"
             aria-label="What should change"
             @keydown.enter.exact.prevent="submitFix"
             @keydown.esc="emit('closeFix')"
@@ -137,10 +143,9 @@ watch(() => [props.thread?.messages.length, props.pendingQuestion, props.sendErr
       <div v-else-if="active" :key="activeKey" class="ask-panel-view">
         <header class="ask-panel-header">
           <div class="ask-panel-title">
-            <span class="ask-panel-kicker">Ask about</span>
-            <code class="ask-panel-symbol">{{ active.symbol }}</code>
+            <span class="ask-panel-kicker">{{ kicker }}</span>
+            <span class="ask-panel-symbol">{{ active.symbol || baseName(active.file) }}</span>
             <span class="ask-panel-file">{{ active.file }}</span>
-            <p v-if="label" class="ask-panel-label"><strong>{{ label.word }}</strong> {{ label.sentence }}</p>
           </div>
           <button class="ask-panel-close" type="button" aria-label="Back to notes" @click="emit('close')">✕</button>
         </header>
@@ -162,7 +167,7 @@ watch(() => [props.thread?.messages.length, props.pendingQuestion, props.sendErr
           <p v-if="sendError" class="ask-panel-error">Could not ask: {{ sendError }}</p>
           <p v-if="sending" class="ask-panel-thinking">Reading the code…</p>
           <div v-if="!thread && !sending" class="ask-panel-suggestions">
-            <button v-for="s in SUGGESTIONS" :key="s" class="ask-panel-suggestion" type="button" @click="submit(s)">{{ s }}</button>
+            <button v-for="s in suggestions" :key="s" class="ask-panel-suggestion" type="button" @click="submit(s)">{{ s }}</button>
           </div>
         </div>
 
@@ -174,14 +179,14 @@ watch(() => [props.thread?.messages.length, props.pendingQuestion, props.sendErr
             :class="{ 'ask-panel-input--flash': flash }"
             @animationend="flash = false"
             rows="2"
-            :placeholder="thread ? 'Ask a follow-up' : `Ask anything about ${active.symbol}`"
+            :placeholder="thread ? 'Ask a follow-up' : `Ask anything about this ${active.blocks ? 'change' : isFile ? 'file' : 'name'}`"
             @keydown.enter.exact.prevent="submit()"
             @keydown.esc="emit('close')"
           />
           <BaseButton type="submit" variant="primary" :disabled="sending || !draft.trim()">Ask</BaseButton>
         </form>
-        <button class="ask-panel-tofix" type="button" @click="emit('fixFrom', active.file, active.symbol)">
-          Ask for a fix to <code>{{ active.symbol }}</code> instead
+        <button class="ask-panel-tofix" type="button" @click="emit('fixFrom', active)">
+          Ask for a fix instead
         </button>
       </div>
 
@@ -213,18 +218,21 @@ watch(() => [props.thread?.messages.length, props.pendingQuestion, props.sendErr
             </BaseButton>
             <h3 v-if="threads.length" class="ask-panel-subheading">Questions</h3>
           </section>
+          <button v-if="openFile" class="ask-panel-suggestion" type="button" @click="emit('focus', { file: openFile, symbol: '' })">
+            Ask about <strong>{{ baseName(openFile) }}</strong>
+          </button>
           <p v-if="threads.length === 0 && !openFixes.length && !sentFixes.length" class="ask-panel-hint">
-            Hover an underlined name to see what it does. Click it to ask a question here. Answers are saved as notes.
-            Click a line number to ask for a fix on that line.
+            Ask about a change from its card, or about the whole file here. Answers are saved as notes.
+            Press a line number to ask for a fix on that line.
           </p>
           <button
             v-for="t in threads"
             :key="t.id"
             class="ask-panel-note"
             type="button"
-            @click="emit('focus', t.file, t.symbol)"
+            @click="emit('focus', t)"
           >
-            <code class="ask-panel-note-symbol">{{ t.symbol }}</code>
+            <span class="ask-panel-note-symbol">{{ t.symbol || baseName(t.file) }}</span>
             <span class="ask-panel-note-q">{{ t.messages[0]?.text }}</span>
             <span class="ask-panel-note-meta">{{ t.file }}, {{ Math.ceil(t.messages.length / 2) }} {{ t.messages.length > 2 ? 'answers' : 'answer' }}</span>
           </button>
@@ -269,15 +277,8 @@ watch(() => [props.thread?.messages.length, props.pendingQuestion, props.sendErr
 }
 .ask-panel-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ask-panel-kicker { font-size: var(--text-sm); opacity: 0.8; }
-.ask-panel-symbol { font-family: var(--font-name); font-size: var(--text-lg); font-weight: 700; }
+.ask-panel-symbol { font-size: var(--text-lg); font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
 .ask-panel-file { font-family: var(--font-name); font-size: var(--text-xs); opacity: 0.75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ask-panel-label {
-  margin: var(--space-2) 0 0;
-  font-size: var(--text-sm);
-  line-height: 1.45;
-
-  & strong { font-family: var(--font-name); margin-right: 4px; }
-}
 .ask-panel-dismiss,
 .ask-panel-close {
   padding: 2px 4px;
@@ -332,7 +333,6 @@ watch(() => [props.thread?.messages.length, props.pendingQuestion, props.sendErr
 }
 .ask-panel-error { margin: 0; color: var(--color-important); font-size: var(--text-sm); }
 .ask-panel-thinking { margin: 0; color: var(--color-text-muted); font-size: var(--text-sm); animation: pulse 1.2s ease-in-out infinite; }
-@keyframes pulse { 50% { opacity: 0.4; } }
 .ask-panel-suggestions { display: flex; flex-direction: column; gap: var(--space-2); }
 .ask-panel-suggestion {
   padding: var(--space-2) var(--space-3);
@@ -420,11 +420,11 @@ watch(() => [props.thread?.messages.length, props.pendingQuestion, props.sendErr
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
-  & code { font-family: var(--font-name); }
 }
 @media (max-width: 760px), (pointer: coarse) {
   .ask-panel-fix-remove { min-width: 36px; min-height: 36px; }
-  .ask-panel-tofix { min-height: 36px; }
+  .ask-panel-tofix,
+  .ask-panel-suggestion { min-height: 36px; }
 }
 .ask-panel-hint { margin: 0; padding: var(--space-2); color: var(--color-text-muted); font-size: var(--text-sm); }
 .ask-panel-note {
@@ -438,7 +438,7 @@ watch(() => [props.thread?.messages.length, props.pendingQuestion, props.sendErr
   cursor: pointer;
   &:hover { background: var(--color-select-soft); }
 }
-.ask-panel-note-symbol { font-family: var(--font-name); font-weight: 700; }
+.ask-panel-note-symbol { font-weight: 700; }
 .ask-panel-note-q { font-size: var(--text-sm); }
 .ask-panel-note-meta { font-size: var(--text-xs); color: var(--color-text-muted); }
 </style>

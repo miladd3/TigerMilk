@@ -7,7 +7,7 @@ export type ToolMode = 'none' | 'read' | 'edit' | 'discuss'
 export interface AgentRequest {
   prompt: string
   cwd: string
-  /** fast = labels/overview; smart = everything else. */
+  /** fast = the explanations on the review page; smart = everything else. */
   model?: 'fast' | 'smart'
   /** The model factory.yaml names; wins over `model`. */
   modelName?: string

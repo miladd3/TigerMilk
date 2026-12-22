@@ -3,7 +3,7 @@ import type { ClassSource, FileClass } from '@shared/types'
 
 defineProps<{ fileClass: FileClass; source?: ClassSource }>()
 
-const SOURCE_TEXT: Record<ClassSource, string> = { rule: 'by rule', default: 'by default', ai: 'flagged by AI', human: 'set by you' }
+const SOURCE_TEXT: Record<ClassSource, string> = { rule: 'by rule', default: 'by default', ai: 'flagged by AI', human: 'set by you', generated: 'generated' }
 const NAME: Record<FileClass, string> = { important: 'Important', boring: 'Boring' }
 </script>
 

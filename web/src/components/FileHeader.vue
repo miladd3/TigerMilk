@@ -18,7 +18,7 @@ const emit = defineEmits<{ toggleClass: []; toggleReviewed: [] }>()
         Reviewed
       </label>
     </div>
-    <p v-if="file.summary" class="file-header-summary">{{ file.summary }}</p>
+    <p v-if="file.summary && !file.why" class="file-header-summary">{{ file.summary }}</p>
     <p v-if="file.aiReason" class="file-header-reason">⚑ {{ file.aiReason }}</p>
   </div>
 </template>
@@ -34,6 +34,7 @@ const emit = defineEmits<{ toggleClass: []; toggleReviewed: [] }>()
 }
 .file-header-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
 .file-header-path { font-family: var(--font-name); font-size: var(--text-md); font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 760px) { .file-header-path { flex-basis: 100%; } }
 .file-header-class { padding: 0; border: none; background: none; cursor: pointer; }
 .file-header-reviewed {
   display: inline-flex;

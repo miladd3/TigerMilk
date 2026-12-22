@@ -672,6 +672,7 @@ export async function remove(id: number) {
     db.run('DELETE FROM verify_reports WHERE task_id = ?', id)
     db.run('DELETE FROM approvals WHERE task_id = ?', id)
     db.run('DELETE FROM task_messages WHERE task_id = ?', id)
+    db.run('DELETE FROM task_commits WHERE task_id = ?', id)
     db.run('UPDATE tasks SET parent_id = NULL WHERE parent_id = ?', id)
     db.run('DELETE FROM tasks WHERE id = ?', id)
   })
@@ -688,7 +689,7 @@ review.setDecisionHandler((taskId, reviewKey, decision, comment) => exclusive(ta
   if (decision === 'approved') return openPullRequest(taskId)
   const notes = r.review_key
     ? db.all<{ file: string; symbol: string; messages: string }>('SELECT file, symbol, messages FROM ask_threads WHERE review_key = ?', r.review_key)
-      .map((t) => `- ${t.symbol} in ${t.file}: ${JSON.parse(t.messages)[0]?.text ?? ''}`)
+      .map((t) => `- ${t.symbol ? `${t.symbol} in ` : ''}${t.file}: ${JSON.parse(t.messages)[0]?.text ?? ''}`)
     : []
   await codeChanges(taskId, `${comment?.trim() ?? ''}${notes.length ? `${comment?.trim() ? '\n' : ''}Questions the reviewer asked while reviewing (context):\n${notes.join('\n')}` : ''}`, undefined, true)
 }))
@@ -923,13 +924,11 @@ async function ensureWorktree(t: TaskRow, repoPath: string, cfg: FactoryConfig):
 }
 
 const IMPLEMENT_SCHEMA = {
-  type: 'object', required: ['status', 'summary', 'labels'],
+  type: 'object', required: ['status', 'summary'],
   properties: {
     status: { type: 'string', enum: ['done', 'question'] },
     question: { type: 'string' },
     summary: { type: 'string' },
-    labels: { type: 'array', items: { type: 'object', required: ['file', 'symbol', 'word', 'sentence'],
-      properties: { file: { type: 'string' }, symbol: { type: 'string' }, word: { type: 'string' }, sentence: { type: 'string' } } } },
   },
 }
 const REVIEW_SCHEMA = {
@@ -994,11 +993,17 @@ async function afterImplement(id: number, runId: number, data: any, text: string
   }
 
   const sha = await git.commitAll(t.worktree!, `${t.title}\n\n${data?.summary ?? text.slice(0, 500)}\n\nFactory task #${id}`)
-  if (sha) log(runId, 'status', `Committed ${sha.slice(0, 10)}`)
+  if (sha) committed(runId, sha)
   const head = await git.resolveSha(t.worktree!, 'HEAD')
   if (head === (await git.resolveSha(repo.path, t.base))) throw new Error('the agent finished without changing any files')
-  if (Array.isArray(data?.labels)) await review.storeAgentLabels(repo.path, head, data.labels.filter((l: any) => l && typeof l.file === 'string'))
   await advance(id, (await setupOf(id)).cfg, 'implement')
+}
+
+/** Remember which commits the agents made: the review matches them to what the human asked (asked.ts). */
+function committed(runId: number, sha: string) {
+  const r = runRow(runId)
+  db.run('INSERT OR IGNORE INTO task_commits (sha, task_id, agent, at) VALUES (?, ?, ?, ?)', sha, r.task_id, r.agent, db.now())
+  log(runId, 'status', `Committed ${sha.slice(0, 10)}`)
 }
 
 /** Undo changes to the paths the human locked. Returns those paths. */
@@ -1077,7 +1082,7 @@ async function executeStep(runId: number, { cfg, prompts: set }: Setup, opts: { 
   if (step.tools === 'edit') {
     await revertLocked(runId, t)
     const sha = await git.commitAll(wt, `${step.name}: ${t.title}\n\nFactory task #${t.id}`)
-    if (sha) log(runId, 'status', `Committed ${sha.slice(0, 10)}`)
+    if (sha) committed(runId, sha)
   } else {
     // Everything was committed before the step: what is left over now is not part of the change.
     await git.git(wt, ['reset', '-q', '--hard'])

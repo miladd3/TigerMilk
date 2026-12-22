@@ -82,6 +82,10 @@ db.exec(`
     id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL REFERENCES tasks(id), text TEXT NOT NULL,
     effect TEXT NOT NULL, at TEXT NOT NULL);
 
+  CREATE TABLE IF NOT EXISTS task_commits (
+    sha TEXT NOT NULL, task_id INTEGER NOT NULL REFERENCES tasks(id), agent TEXT NOT NULL, at TEXT NOT NULL,
+    PRIMARY KEY (task_id, sha));
+
   CREATE TABLE IF NOT EXISTS review_comments (
     id INTEGER PRIMARY KEY, review_key TEXT NOT NULL, file TEXT NOT NULL, line INTEGER, symbol TEXT,
     text TEXT NOT NULL, source TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', at TEXT NOT NULL);
@@ -126,6 +130,8 @@ addColumn('specs', 'original', 'TEXT')
 addColumn('specs', 'draft', 'INTEGER')
 /** Set when the approval came from a message typed on the task (the timeline shows the message instead). */
 addColumn('approvals', 'message_id', 'INTEGER')
+/** The change a question is about (JSON list of block ids); null for a file or a name. */
+addColumn('ask_threads', 'blocks', 'TEXT')
 
 export const now = () => new Date().toISOString()
 

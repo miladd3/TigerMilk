@@ -1,5 +1,4 @@
-// M1 review (SPEC §6): diff → classify → AI overview + labels → hover / Ask / flow → approve.
-import { createHash } from 'node:crypto'
+// M1 review (SPEC §6): diff → classify → what was asked → AI overview, notes and scope check → Ask / flow → approve.
 import { existsSync, mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import * as git from './git.ts'
@@ -10,41 +9,41 @@ import { defaultModel } from './agents/model.ts'
 import { env } from './env.ts'
 import { HttpError } from './repos.ts'
 import { classify } from './config.ts'
-import { extractDefs, languageOf, sliceLines, SymbolIndex, type Def } from './codeintel.ts'
+import { languageOf, SymbolIndex, type Def } from './codeintel.ts'
+import { findAsked, NOTHING } from './asked.ts'
+import { numberBlocks, parseBlocks, splitDiff } from './blocks.ts'
+import {
+  askedText, BEHAVIORS_SCHEMA, fence, fileAsk, fileNotes, hash, notedKey, NOTES_SCHEMA, OVERVIEW_SCHEMA, saveBehaviors, saveNotes,
+  SCOPE_SCHEMA, scopeKey, whyKey, type Explained, type NotesAnswer, type Overview, type ScopeAnswer,
+} from './notes.ts'
 import { interactive, providers } from './agents/index.ts'
 import { schedule } from './queue.ts'
 import type { AgentRequest } from './agents/types.ts'
 import type { GitHost } from './github.ts'
 import type {
-  AskThread, ChangeKind, ChangedFile, Decision, FactoryConfig, FileView, Flow, FlowStep, HoverInfo, Review, ReviewComment,
-  ReviewRef, SymbolInfo, SymbolLabel,
+  AskTarget, AskThread, ChangedFile, Decision, FactoryConfig, FileNotes, FileView, Flow, FlowStep, Review, ReviewComment, ReviewRef,
 } from '../shared/types.ts'
 
-interface State {
-  key: string
+interface State extends Explained {
   ref: ReviewRef
   baseSha: string
   headSha: string
   taskId?: number
   pr?: { number: number; url: string }
   commits: Review['commits']
-  files: Omit<ChangedFile, 'class' | 'classSource' | 'reviewed' | 'summary' | 'aiReason'>[]
+  files: Omit<ChangedFile, 'class' | 'classSource' | 'reviewed' | 'summary' | 'aiReason' | 'blockCount'>[]
   cfg: FactoryConfig
   index: SymbolIndex
-  diff: string
-  /** Added/changed symbols per file. */
-  changed: Map<string, SymbolInfo[]>
   aiStatus: Review['aiStatus']
   aiError?: string
-  labelsStatus: Review['labelsStatus']
+  notesStatus: Review['notesStatus']
+  notesError?: string
+  askStatus: Review['askStatus']
+  /** Settles when `asked` is known. Session logs can be large, so the page doesn't wait for them. */
+  askReady: Promise<void>
+  scopeStatus: Review['scopeStatus']
   /** Task spec, sent as context to Ask (SPEC §6.3). */
   intentExtra?: string
-}
-
-interface Overview {
-  overall: string
-  boringSummary: string
-  files: { path: string; summary: string; risky: boolean; reason: string }[]
 }
 
 const states = new Map<string, Promise<State>>()
@@ -71,7 +70,6 @@ function serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
   next.finally(() => chains.get(key) === next && chains.delete(key)).catch(() => {})
   return next
 }
-const hash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16)
 const MAX_DIFF = 150_000
 
 /** Pipeline hook: a task review was approved or sent back. Set by pipeline.ts (avoids an import cycle). */
@@ -110,8 +108,9 @@ export async function openReview(input: { repo: string; base?: string; head: str
     key, repo, base, input.head, baseSha, headSha, input.taskId ?? null, input.pr?.number ?? null, input.pr?.url ?? null, db.now(),
   )
   if (input.pr?.title) db.cacheSet(`pr:${key}`, { title: input.pr.title, body: input.pr.body ?? '' })
+  // Opened by hand before its task got here: what was asked is found in another place for a task.
+  if (input.taskId && (await states.get(key)?.catch(() => undefined))?.taskId !== input.taskId) states.delete(key)
   const st = await state(key)
-  if (input.taskId) st.taskId = input.taskId
   if (input.pr) st.pr = { number: input.pr.number, url: input.pr.url }
   return getReview(key)
 }
@@ -159,56 +158,59 @@ async function build(row: ReviewRow): Promise<State> {
   const repo = row.repo
   const ref = { repo, base: row.base, head: row.head }
   const { base_sha: baseSha, head_sha: headSha } = row
-  const [names, commits, diff, tree, cfg] = await Promise.all([
+  const [names, commits, tree, cfg] = await Promise.all([
     git.changedFiles(repo, baseSha, headSha),
     git.commits(repo, baseSha, headSha),
-    git.unifiedDiff(repo, baseSha, headSha),
     git.listTree(repo, headSha),
     repos.config(repo),
   ])
+  // Build output stays out of the AI's diff, the notes and the index. The base commit says which files those are:
+  // a change can't take its own files out of the review. A rule for important files wins.
+  const marked = await git.generatedPaths(repo, baseSha, [...new Set([...tree, ...names.map((n) => n.path)])])
+  const generated = new Set([...marked].filter((p) => !ruledImportant(p, cfg)))
+  const diffs = splitDiff(await git.unifiedDiff(repo, baseSha, headSha))
+  for (const p of generated) diffs.delete(p)
   const index = new SymbolIndex()
   // Changed files first, so the cap never drops the files under review.
   const changedPaths = new Set(names.map((n) => n.path))
-  const code = tree.filter((p) => !['text', 'yaml'].includes(languageOf(p)) && !p.includes('node_modules/'))
+  const code = tree.filter((p) => !['text', 'yaml'].includes(languageOf(p)) && !p.includes('node_modules/') && !generated.has(p))
   const codeFiles = [...code.filter((p) => changedPaths.has(p)), ...code.filter((p) => !changedPaths.has(p))].slice(0, 4000)
   for (const [p, c] of await git.readMany(repo, headSha, codeFiles)) index.add(p, c)
 
   const files: State['files'] = []
-  const changed = new Map<string, SymbolInfo[]>()
+  const blocks: State['blocks'] = new Map()
   for (const n of names) {
-    const { addedLines, removed } = await git.lineChanges(repo, baseSha, headSha, n.path, n.oldPath)
+    const gen = generated.has(n.path)
+    const { addedLines, removed } = await git.lineChanges(repo, baseSha, headSha, n.path, n.oldPath, gen)
     const deletions = removed.reduce((s, b) => s + b.lines.length, 0)
     files.push({ path: n.path, oldPath: n.oldPath, status: n.status, language: languageOf(n.path),
-      additions: addedLines.length, deletions, ruleClass: classify(n.path, cfg).class })
-    if (n.status !== 'deleted') {
-      const content = index.files.get(n.path) ?? (await git.fileAt(repo, headSha, n.path)) ?? ''
-      const baseContent = n.status === 'added' ? '' : ((await git.fileAt(repo, baseSha, n.oldPath ?? n.path)) ?? '')
-      changed.set(n.path, symbolChanges(n.path, content, baseContent, addedLines, removed).filter((s) => s.change !== 'used'))
-    }
+      additions: addedLines.length, deletions, ruleClass: classify(n.path, cfg).class, ...(gen ? { generated: true } : {}) })
+    if (!gen && (n.status === 'modified' || n.status === 'renamed')) blocks.set(n.path, parseBlocks(diffs.get(n.path) ?? ''))
   }
   const st: State = {
-    key: row.key, ref, baseSha, headSha, commits, files, cfg, index, diff, changed,
+    key: row.key, ref, baseSha, headSha, commits, files, cfg, index, diffs, blocks,
     taskId: row.task_id ?? undefined, pr: row.pr_number ? { number: row.pr_number, url: row.pr_url ?? '' } : undefined,
-    aiStatus: 'pending', labelsStatus: 'pending',
+    asked: NOTHING, askStatus: 'pending', askReady: Promise.resolve(),
+    aiStatus: 'pending', notesStatus: 'pending', scopeStatus: 'off',
   }
   st.intentExtra = st.taskId ? taskContext?.(st.taskId) : prIntent(row.key)
-  void runOverview(st)
-  void runLabels(st)
+  st.askReady = findAsked({ repo, baseSha, headSha, taskId: st.taskId, files: files.filter((f) => !f.generated).map((f) => {
+    const own = parseBlocks(diffs.get(f.path) ?? '')
+    // A new or deleted file is one change.
+    const one = { id: 'B1', added: own.flatMap((b) => b.added), removed: own.flatMap((b) => b.removed) }
+    return { path: f.path, status: f.status, blocks: blocks.get(f.path) ?? [one] }
+  }) }).then((asked) => {
+    st.asked = asked
+    st.askStatus = 'done'
+    if (asked.prompts.length) st.scopeStatus = 'pending'
+  })
+  void runPasses(st)
   return st
 }
 
-function symbolChanges(file: string, content: string, baseContent: string, added: number[], removed: { beforeLine: number }[]): SymbolInfo[] {
-  const addedSet = new Set(added)
-  const baseNames = new Set(extractDefs(file, baseContent).map((d) => d.name))
-  return extractDefs(file, content).map((d) => {
-    let change: ChangeKind = 'used'
-    if (!baseNames.has(d.name)) change = 'added'
-    else {
-      for (let l = d.startLine; l <= d.endLine; l++) if (addedSet.has(l)) change = 'changed'
-      if (removed.some((b) => b.beforeLine > d.startLine && b.beforeLine <= d.endLine)) change = 'changed'
-    }
-    return { name: d.name, kind: d.kind, file, startLine: d.startLine, endLine: d.endLine, change }
-  })
+const ruledImportant = (path: string, cfg: FactoryConfig) => {
+  const rule = classify(path, cfg)
+  return rule.source === 'rule' && rule.class === 'important'
 }
 
 // ---------------------------------------------------------------- read
@@ -221,6 +223,13 @@ export async function getReview(key: string): Promise<Review> {
   const st = await state(key)
   // factory.yaml may have been edited since the review was built: classify with the current rules.
   st.cfg = await repos.config(st.ref.repo)
+  return assemble(st)
+}
+
+/** What the page shows. The passes use it too: they start before the review is registered. */
+function assemble(st: State): Review {
+  const { key } = st
+  const scope = db.cacheGet<ScopeAnswer>(scopeKey(st))
   const ov = db.cacheGet<Overview>(`overview:${key}`)
   const rows = db.all<{ path: string; class_override: 'important' | 'boring' | null; reviewed: number }>(
     'SELECT path, class_override, reviewed FROM review_files WHERE review_key = ?', key)
@@ -230,7 +239,13 @@ export async function getReview(key: string): Promise<Review> {
     const rule = classify(f.path, st.cfg)
     let cls = rule.class
     let source: ChangedFile['classSource'] = rule.source
-    if (ai?.risky && st.cfg.importance.ai_flags && cls === 'boring') {
+    // The AI didn't see a generated file, so it can't judge it.
+    const risky = !!ai?.risky && !f.generated
+    if (f.generated && !ruledImportant(f.path, st.cfg)) {
+      cls = 'boring'
+      source = 'generated'
+    }
+    if (risky && st.cfg.importance.ai_flags && cls === 'boring') {
       cls = 'important'
       source = 'ai'
     }
@@ -239,15 +254,17 @@ export async function getReview(key: string): Promise<Review> {
       cls = s.class_override
       source = 'human'
     }
-    return { ...f, ruleClass: rule.class, class: cls, classSource: source, aiReason: ai?.risky ? ai.reason : undefined,
-      summary: ai?.summary, reviewed: !!s?.reviewed }
+    return { ...f, ruleClass: rule.class, class: cls, classSource: source, aiReason: risky ? ai.reason : undefined,
+      summary: ai?.summary, why: ai?.why || db.cacheGet<string>(whyKey(key, f.path)), notes: fileNotes(st, f.path),
+      blockCount: st.blocks.get(f.path)?.length ?? 0, reviewed: !!s?.reviewed, ask: fileAsk(st, f.path, scope) }
   })
   const appr = db.get<{ decision: Decision; at: string; comment: string | null }>(
     'SELECT decision, at, comment FROM approvals WHERE review_key = ? ORDER BY id DESC LIMIT 1', key)
   return {
     key, ref: st.ref, baseSha: st.baseSha, headSha: st.headSha, taskId: st.taskId, discussionId: discussionOf(key), pr: st.pr, commits: st.commits, files,
     overview: ov ? { overall: ov.overall, boringSummary: ov.boringSummary } : undefined,
-    aiStatus: ov ? 'done' : st.aiStatus, aiError: st.aiError, labelsStatus: st.labelsStatus,
+    aiStatus: ov ? 'done' : st.aiStatus, aiError: st.aiError, notesStatus: st.notesStatus, notesError: st.notesError,
+    prompts: st.asked.prompts, promptSource: st.taskId ? 'task' : 'logs', askStatus: st.askStatus, scopeStatus: scope ? 'done' : st.scopeStatus,
     gate: st.cfg.gates.code_review,
     approval: appr ? { decision: appr.decision, at: appr.at, comment: appr.comment ?? undefined } : undefined,
   }
@@ -268,7 +285,9 @@ export function diffForPrompt(diff: string, max: number): string {
 
 function intent(st: State): string {
   const commits = st.commits.map((c) => `- ${c.subject}${c.body ? `\n  ${c.body.replace(/\n/g, '\n  ')}` : ''}`).join('\n') || '(no commit messages)'
-  return st.intentExtra ? `${st.intentExtra}\n\nCommits:\n${commits}` : commits
+  const asked = askedText(st.asked)
+  return [st.intentExtra, st.intentExtra || asked ? `Commits:\n${commits}` : commits,
+    asked && `What the human asked their coding agent, in order (the strongest sign of intent):\n${asked}`].filter(Boolean).join('\n\n')
 }
 
 /** The repo's own prompts, as they are now. */
@@ -283,26 +302,33 @@ function background<T>(st: State, req: AgentRequest) {
 
 // ---------------------------------------------------------------- AI passes
 
+const runPasses = (st: State) => serial(`passes:${st.key}`, async () => {
+  // What was asked is part of the intent the AI works from.
+  await st.askReady
+  await runOverview(st)
+  // The overview decides which files are important, and notes are written for those.
+  await runNotes(st)
+  await runScope(st)
+})
+
 async function runOverview(st: State) {
   if (db.cacheGet(`overview:${st.key}`)) return
   try {
     const { data } = await background<Overview>(st, {
       model: 'fast', modelName: st.cfg.models.fast, tools: 'none', cwd: st.ref.repo,
       prompt: prompts.text(ownPrompts(st), 'overview', {
-        intent: intent(st), diff: diffForPrompt(st.diff, MAX_DIFF),
-        files: st.files.map((f) => `- ${f.path} (${f.status}, +${f.additions} -${f.deletions}, rule: ${f.ruleClass})`).join('\n'),
+        intent: intent(st), diff: diffForPrompt([...st.diffs.values()].join('\n'), MAX_DIFF),
+        files: st.files.map((f) => `- ${f.path} (${f.status}, +${f.additions} -${f.deletions}, ${f.generated
+          ? 'generated build output, not in the diff: summarize it as rebuilt output, never risky' : `rule: ${f.ruleClass}`})`).join('\n'),
       }),
-      schema: {
-        type: 'object', required: ['overall', 'boringSummary', 'files'],
-        properties: {
-          overall: { type: 'string' }, boringSummary: { type: 'string' },
-          files: { type: 'array', items: { type: 'object', required: ['path', 'summary', 'risky', 'reason'],
-            properties: { path: { type: 'string' }, summary: { type: 'string' }, risky: { type: 'boolean' }, reason: { type: 'string' } } } },
-        },
-      },
+      schema: OVERVIEW_SCHEMA,
     })
+    for (const f of data.files) {
+      if (Array.isArray(f.points) && f.points.length && st.files.some((x) => x.path === f.path && x.status === 'added' && !x.generated)) saveBehaviors(st, f.path, f.points)
+    }
     db.cacheSet(`overview:${st.key}`, data)
     st.aiStatus = 'done'
+    st.aiError = undefined
   } catch (e) {
     st.aiStatus = 'error'
     st.aiError = (e as Error).message
@@ -310,70 +336,84 @@ async function runOverview(st: State) {
   }
 }
 
-/** Cache key of a label: symbol + content hash, so labels go stale when the code changes (SPEC §13). */
-export function labelKey(file: string, name: string, body: string) {
-  return `label:${file}:${name}:${hash(body)}`
-}
-const keyOf = (st: State, d: { file: string; name: string; startLine: number; endLine: number }) =>
-  labelKey(d.file, d.name, sliceLines(st.index.files.get(d.file) ?? '', d.startLine, d.endLine))
+const editedDiff = (st: State, path: string) => `File ${path}:\n${fence(numberBlocks(st.diffs.get(path) ?? ''))}`
 
-/** Store labels the implementing agent wrote for symbols it touched (SPEC §6.3), keyed by the code at `sha`. */
-export async function storeAgentLabels(repo: string, sha: string, labels: { file: string; symbol: string; word: string; sentence: string }[]) {
-  const byFile = new Map<string, typeof labels>()
-  for (const l of labels) byFile.set(l.file, [...(byFile.get(l.file) ?? []), l])
-  for (const [file, ls] of byFile) {
-    const content = await git.fileAt(repo, sha, file)
-    if (content == null) continue
-    const defs = extractDefs(file, content)
-    for (const l of ls) {
-      const d = defs.find((x) => x.name === l.symbol)
-      if (!d || !l.word || !l.sentence) continue
-      const label: SymbolLabel = { file, symbol: l.symbol, word: oneWord(l.word), sentence: l.sentence, change: 'changed', source: 'agent' }
-      db.cacheSet(labelKey(file, d.name, sliceLines(content, d.startLine, d.endLine)), label)
+/** One AI call that explains the edits of the important files. */
+async function runNotes(st: State) {
+  if (db.cacheGet(notedKey(st.key))) return void (st.notesStatus = 'done')
+  if (st.aiStatus === 'error') {
+    st.notesStatus = 'error'
+    st.notesError = st.aiError
+    return
+  }
+  let room = MAX_DIFF
+  const todo = assemble(st).files
+    .filter((f) => f.class === 'important' && f.blockCount > 0 && !f.notes)
+    .sort((a, b) => Number(!!b.aiReason) - Number(!!a.aiReason))
+    .map((f) => ({ path: f.path, diff: editedDiff(st, f.path) }))
+    // What doesn't fit can be asked for on the file.
+    .filter((d) => d.diff.length <= room && (room -= d.diff.length, true))
+  try {
+    if (todo.length) {
+      const { data } = await background<NotesAnswer>(st, {
+        model: 'fast', modelName: st.cfg.models.fast, tools: 'none', cwd: st.ref.repo, schema: NOTES_SCHEMA,
+        prompt: prompts.text(ownPrompts(st), 'notes', { intent: intent(st), diffs: todo.map((d) => d.diff).join('\n\n') }),
+      })
+      saveNotes(st, data, todo.map((d) => d.path))
     }
+    db.cacheSet(notedKey(st.key), true)
+    st.notesStatus = 'done'
+    st.notesError = undefined
+  } catch (e) {
+    st.notesStatus = 'error'
+    st.notesError = (e as Error).message
+    console.error('[notes]', (e as Error).message)
   }
 }
 
-const LABEL_SCHEMA = {
-  type: 'object', required: ['labels'],
-  properties: { labels: { type: 'array', items: { type: 'object', required: ['file', 'symbol', 'word', 'sentence'],
-    properties: { file: { type: 'string' }, symbol: { type: 'string' }, word: { type: 'string' }, sentence: { type: 'string' } } } } },
-}
-const oneWord = (w: string) => w.trim().split(/\s+/)[0].toLowerCase()
-
-/** Separate pass over the diff for symbols nobody labeled yet (SPEC §6.3 MVP note). */
-async function runLabels(st: State) {
-  const todo = [...st.changed.values()].flat().filter((s) => !db.cacheGet(keyOf(st, s)))
-  if (todo.length === 0) return void (st.labelsStatus = 'done')
+/** One AI call: does each file's change do what was asked, or something nobody asked for? */
+async function runScope(st: State) {
+  if (st.scopeStatus === 'off') return
+  if (db.cacheGet(scopeKey(st))) return void (st.scopeStatus = 'done')
+  let room = 80_000
+  const files = assemble(st).files.filter((f) => f.ask).map((f) => {
+    const diff = (st.diffs.get(f.path) ?? '').slice(0, 6000)
+    const fits = diff.length <= room && (room -= diff.length, true)
+    return `File ${f.path} (${f.status}). Written by: ${f.ask!.prompts.join(', ') || 'none'}.${f.summary ? ` Summary: ${f.summary}` : ''}\n${
+      fits ? fence(diff) : '(diff left out: too long)'}`
+  })
   try {
-    for (let i = 0; i < todo.length; i += 60) {
-      const batch = todo.slice(i, i + 60)
-      const code = batch.map((s) =>
-        `### ${s.file} :: ${s.name} (${s.kind}, ${s.change})\n${sliceLines(st.index.files.get(s.file) ?? '', s.startLine, Math.min(s.endLine, s.startLine + 60))}`).join('\n\n')
-      const { data } = await background<{ labels: { file: string; symbol: string; word: string; sentence: string }[] }>(st, {
-        model: 'fast', modelName: st.cfg.models.fast, tools: 'none', cwd: st.ref.repo, schema: LABEL_SCHEMA,
-        prompt: prompts.text(ownPrompts(st), 'labels', { intent: intent(st), symbols: code }),
-      })
-      for (const l of data.labels ?? []) {
-        const s = batch.find((t) => t.file === l.file && t.name === l.symbol)
-        if (s && l.word) db.cacheSet(keyOf(st, s), { ...l, word: oneWord(l.word), change: s.change, source: 'pass' } satisfies SymbolLabel)
-      }
-    }
-    st.labelsStatus = 'done'
+    const { data } = await background<ScopeAnswer>(st, {
+      model: 'fast', modelName: st.cfg.models.fast, tools: 'none', cwd: st.ref.repo, schema: SCOPE_SCHEMA,
+      prompt: prompts.text(ownPrompts(st), 'scope', { asked: askedText(st.asked), files: files.join('\n\n'),
+        spec: st.taskId && st.intentExtra ? `The spec they approved, which counts as asked:\n${st.intentExtra}` : '' }),
+    })
+    db.cacheSet(scopeKey(st), { files: data.files.filter((x) => st.asked.files.has(x.path)) } satisfies ScopeAnswer)
+    st.scopeStatus = 'done'
   } catch (e) {
-    st.labelsStatus = 'error'
-    console.error('[labels]', (e as Error).message)
+    st.scopeStatus = 'error'
+    console.error('[scope]', (e as Error).message)
   }
 }
 
 export async function retryAi(key: string) {
   const st = await state(key)
-  if (st.aiStatus === 'error') { st.aiStatus = 'pending'; void runOverview(st) }
-  if (st.labelsStatus === 'error') { st.labelsStatus = 'pending'; void runLabels(st) }
+  const failed = [st.aiStatus, st.notesStatus, st.scopeStatus].includes('error')
+  if (st.aiStatus === 'error') st.aiStatus = 'pending'
+  if (st.notesStatus === 'error') st.notesStatus = 'pending'
+  if (st.scopeStatus === 'error') st.scopeStatus = 'pending'
+  // A pass that worked has its answer saved and does nothing.
+  if (failed) void runPasses(st)
   return getReview(key)
 }
 
-// ---------------------------------------------------------------- file view and hover
+// ---------------------------------------------------------------- one file: view, why, notes
+
+function changedFile(st: State, path: unknown) {
+  const f = st.files.find((x) => x.path === path)
+  if (!f) throw new HttpError(400, `not a changed file: ${path}`)
+  return f
+}
 
 export async function fileView(key: string, path: string): Promise<FileView> {
   const st = await state(key)
@@ -382,49 +422,62 @@ export async function fileView(key: string, path: string): Promise<FileView> {
   if (!f) throw new HttpError(404, `file not found at head: ${path}`)
   if (f.status === 'deleted') {
     const old = (await git.fileAt(st.ref.repo, st.baseSha, path)) ?? ''
-    return { path, language: f.language, content: '', addedLines: [], removed: [{ beforeLine: 1, lines: old.split('\n') }], symbols: [], knownSymbols: [] }
+    return { path, language: f.language, content: '', addedLines: [], removed: [{ beforeLine: 1, lines: old.split('\n') }], blocks: [] }
   }
   const content = st.index.files.get(path) ?? (await git.fileAt(st.ref.repo, st.headSha, path)) ?? ''
-  if (content.includes('\0')) return { path, language: 'text', content: '', addedLines: [], removed: [], symbols: [], knownSymbols: [], binary: true }
+  if (content.includes('\0')) return { path, language: 'text', content: '', addedLines: [], removed: [], blocks: [], binary: true }
   const { addedLines, removed } = f.status === 'unchanged'
     ? { addedLines: [], removed: [] }
-    : await git.lineChanges(st.ref.repo, st.baseSha, st.headSha, path, 'oldPath' in f ? f.oldPath : undefined)
-  const changed = st.changed.get(path) ?? []
-  const symbols: SymbolInfo[] = extractDefs(path, content).map((d) => ({
-    name: d.name, kind: d.kind, file: path, startLine: d.startLine, endLine: d.endLine,
-    change: changed.find((c) => c.name === d.name)?.change ?? 'used',
-  }))
-  const words = new Set(content.match(/[A-Za-z_$][\w$]{2,}/g) ?? [])
-  const knownSymbols = [...words].filter((w) => st.index.byName.has(w))
-  return { path, language: f.language, content, addedLines, removed, symbols, knownSymbols }
+    : await git.lineChanges(st.ref.repo, st.baseSha, st.headSha, path, 'oldPath' in f ? f.oldPath : undefined, 'generated' in f && f.generated)
+  const blocks = (st.blocks.get(path) ?? []).map(({ id, startLine, endLine }) => ({ id, startLine, endLine }))
+  return { path, language: f.language, content, addedLines, removed, blocks }
 }
 
-function changeOf(st: State, d: Def): ChangeKind {
-  return st.changed.get(d.file)?.find((s) => s.name === d.name)?.change ?? 'used'
-}
-
-export async function hover(key: string, file: string, name: string, generate: boolean): Promise<HoverInfo | null> {
+/** Why the change needed this file: from the overview when it says so, else asked now. */
+export async function why(key: string, path: string): Promise<{ why: string }> {
   const st = await state(key)
-  const d = st.index.find(name, file)
-  if (!d) return null
-  const change = changeOf(st, d)
-  const lk = keyOf(st, d)
-  let label = db.cacheGet<SymbolLabel>(lk)
-  if (!label && generate) {
-    // Hovering over the same name from two places makes one AI call, not two.
-    label = await once(lk, async () => {
-      const { data } = await interactive<{ labels: { word: string; sentence: string }[] }>(st.cfg.agents.default, {
-        model: 'fast', modelName: st.cfg.models.fast, tools: 'none', cwd: st.ref.repo, schema: LABEL_SCHEMA,
-        prompt: prompts.text(ownPrompts(st), 'labels', { intent: intent(st), symbols: `Label this one symbol (${d.kind} ${d.name} in ${d.file}):\n\n${st.index.body(d).slice(0, 8000)}` }),
-      })
-      const l = data.labels?.[0]
-      if (!l?.word) return undefined
-      const made: SymbolLabel = { file: d.file, symbol: d.name, word: oneWord(l.word), sentence: l.sentence, change, source: 'on_demand' }
-      db.cacheSet(lk, made)
-      return made
+  const f = changedFile(st, path)
+  const known = assemble(st).files.find((x) => x.path === path)?.why
+  if (known) return { why: known }
+  return once(whyKey(key, path), async () => {
+    await st.askReady
+    const verb = { added: 'created', modified: 'changed', deleted: 'deleted', renamed: 'renamed' }[f.status]
+    const r = await interactive(st.cfg.agents.default, {
+      model: 'fast', modelName: st.cfg.models.fast, tools: 'none', cwd: st.ref.repo,
+      prompt: prompts.text(ownPrompts(st), 'why', { file: path, verb, intent: intent(st), files: st.files.map((x) => x.path).join(', '),
+        diff: (st.diffs.get(path) ?? '(generated build output)').slice(0, 30_000) }),
     })
-  }
-  return { symbol: name, definedIn: { file: d.file, line: d.startLine }, change, label: label ? { ...label, change } : undefined }
+    const text = r.text.trim()
+    if (!text) throw new Error('the AI returned an empty answer. Try again.')
+    db.cacheSet(whyKey(key, path), text)
+    return { why: text }
+  })
+}
+
+/** Explain one file's edits, or a new file's key behaviors, on request. */
+export async function explain(key: string, path: string): Promise<{ notes: FileNotes }> {
+  const st = await state(key)
+  const f = changedFile(st, path)
+  const isNew = f.status === 'added'
+  if (f.generated || !(isNew || st.blocks.get(path)?.length)) throw new HttpError(400, `nothing to explain in ${path}`)
+  return once(`explain:${key}:${path}`, async () => {
+    await st.askReady
+    const req = { model: 'fast', modelName: st.cfg.models.fast, tools: 'none', cwd: st.ref.repo } as const
+    if (isNew) {
+      const { data } = await interactive<{ notes: unknown }>(st.cfg.agents.default, { ...req, schema: BEHAVIORS_SCHEMA,
+        prompt: prompts.text(ownPrompts(st), 'behaviors', { intent: intent(st), diff: `File ${path}:\n${fence((st.diffs.get(path) ?? '').slice(0, MAX_DIFF))}` }) })
+      saveBehaviors(st, path, data.notes)
+    } else {
+      const { data } = await interactive<NotesAnswer>(st.cfg.agents.default, { ...req, schema: NOTES_SCHEMA,
+        prompt: prompts.text(ownPrompts(st), 'notes', { intent: intent(st), diffs: editedDiff(st, path).slice(0, MAX_DIFF) }) })
+      // Only one file was asked about, so a path the AI misspelled can't mean another one.
+      const own = (list: unknown) => (Array.isArray(list) ? list.map((x) => ({ ...x, file: path })) : [])
+      saveNotes(st, { notes: own(data.notes), skipped: own(data.skipped) }, [path])
+    }
+    const notes = fileNotes(st, path)
+    if (!notes) throw new Error('the AI returned no explanation. Try again.')
+    return { notes }
+  })
 }
 
 // ---------------------------------------------------------------- Ask and flow
@@ -441,51 +494,86 @@ function readWorktree(st: State): Promise<string> {
   })
 }
 
-function fileDiff(st: State, path: string): string {
-  const parts = st.diff.split(/^(?=diff --git )/m)
-  return parts.find((p) => p.startsWith(`diff --git a/`) && p.includes(` b/${path}\n`)) ?? ''
-}
-
-interface ThreadRow { id: number; file: string; symbol: string; session_id: string | null; messages: string; updated_at: string }
-const toThread = (r: ThreadRow): AskThread => ({ id: r.id, file: r.file, symbol: r.symbol, messages: JSON.parse(r.messages), updatedAt: r.updated_at })
+interface ThreadRow { id: number; file: string; symbol: string; blocks: string | null; session_id: string | null; messages: string; updated_at: string }
+const toThread = (r: ThreadRow): AskThread => ({ id: r.id, file: r.file, symbol: r.symbol, blocks: r.blocks ? JSON.parse(r.blocks) : undefined, messages: JSON.parse(r.messages), updatedAt: r.updated_at })
 
 export async function listThreads(key: string): Promise<AskThread[]> {
   await state(key)
   return db.all<ThreadRow>('SELECT * FROM ask_threads WHERE review_key = ? ORDER BY updated_at DESC', key).map(toThread)
 }
 
-export async function ask(key: string, input: { threadId?: number; file: string; symbol: string; question: string }): Promise<AskThread> {
+export async function ask(key: string, input: AskTarget & { threadId?: number; question: string }): Promise<AskThread> {
   if (typeof input.question !== 'string' || !input.question.trim()) throw new HttpError(400, 'question is required')
   if (typeof input.file !== 'string' || typeof input.symbol !== 'string') throw new HttpError(400, 'file and symbol are required')
   const st = await state(key)
-  const id = input.threadId ?? db.run('INSERT INTO ask_threads (review_key, file, symbol, messages, updated_at) VALUES (?, ?, ?, ?, ?)',
-    key, input.file, input.symbol, '[]', db.now())
+  if (input.blocks !== undefined) {
+    const known = st.blocks.get(input.file) ?? []
+    if (!Array.isArray(input.blocks) || !input.blocks.length || !input.blocks.every((id) => known.some((b) => b.id === id)))
+      throw new HttpError(400, `no such change in ${input.file}`)
+  }
+  const id = input.threadId ?? db.run('INSERT INTO ask_threads (review_key, file, symbol, blocks, messages, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+    key, input.file, input.symbol, input.blocks ? JSON.stringify(input.blocks) : null, '[]', db.now())
   // Two questions on one thread (phone and laptop) run one after another: both answers are kept.
-  return serial(`thread:${id}`, () => askInThread(st, key, id, input))
+  return serial(`thread:${id}`, () => askInThread(st, key, id, input.question))
 }
 
-async function askInThread(st: State, key: string, id: number, input: { file: string; symbol: string; question: string }): Promise<AskThread> {
+const defList = (defs: Def[]) => defs.map((d) => `- ${d.file}:${d.startLine} ${d.name}`).join('\n') || '(none found)'
+
+/** What the first question on a thread is about, in words, with the code and explanations that go with it. */
+function askAbout(st: State, t: AskTarget): Record<string, string> {
+  const parts: string[] = []
+  let subject = `the file ${t.file}`
+  let where = ''
+  let defs: Def[] = []
+  const blocks = (st.blocks.get(t.file) ?? []).filter((b) => t.blocks?.includes(b.id))
+  if (blocks.length) {
+    const at = blocks.map((b) => (b.endLine < b.startLine ? `before line ${b.startLine}` : `lines ${b.startLine}-${b.endLine}`)).join(', ')
+    const note = fileNotes(st, t.file)?.notes.find((n) => n.blocks.some((id) => t.blocks!.includes(id)))
+    subject = `one change in ${t.file} (${at})${note ? `: "${note.title}"` : ''}`
+    where = ` (${at})`
+    parts.push(`The change:\n${blocks.map((b) => [...b.removed.map((l) => `-${l}`), ...b.added.map((l) => `+${l}`)].join('\n')).join('\n…\n').slice(0, 12_000)}`)
+    if (note) parts.push(`What the reviewer was told about it: ${note.text}`)
+    // The smallest function around each block.
+    const inFile = [...st.index.byName.values()].flat().filter((d) => d.file === t.file)
+    const around = blocks.map((b) => inFile.filter((d) => d.startLine <= b.startLine && d.endLine >= b.startLine)
+      .sort((x, y) => (x.endLine - x.startLine) - (y.endLine - y.startLine))[0])
+    defs = [...new Set(around)].filter(Boolean).slice(0, 3)
+  } else if (t.symbol) {
+    const d = st.index.find(t.symbol, t.file)
+    subject = `\`${t.symbol}\` in ${t.file}`
+    if (d) {
+      where = ` (${d.file}:${d.startLine}-${d.endLine})`
+      defs = [d]
+    }
+  } else {
+    const known = assemble(st).files.find((f) => f.path === t.file)?.why
+    if (known) parts.push(`What the reviewer was told about it: ${known}`)
+  }
+  const code = (d: Def) => fence(st.index.body(d).slice(0, 12_000))
+  for (const d of defs) parts.push(`Code of ${d.name} (${d.file}:${d.startLine}-${d.endLine}):\n${code(d)}\n\nCallers:\n${defList(st.index.callers(d.name))}\n\nCallees:\n${defList(st.index.callees(d))}`)
+  const diff = (st.diffs.get(t.file) ?? '').slice(0, 20_000)
+  if (!diff) parts.push(`Code of the file:\n${fence((st.index.files.get(t.file) ?? '(not text)').slice(0, 20_000))}`)
+  return { subject, about: parts.join('\n\n'), diff: diff || '(not in the diff)', file: t.file, symbol: t.symbol || t.file, where,
+    // For a repo's own copy of the prompt from before `about`.
+    code: defs.map((d) => st.index.body(d)).join('\n…\n').slice(0, 12_000), callers: defList(defs[0] ? st.index.callers(defs[0].name) : []),
+    callees: defList(defs[0] ? st.index.callees(defs[0]) : []) }
+}
+
+async function askInThread(st: State, key: string, id: number, question: string): Promise<AskThread> {
   const row = db.get<ThreadRow>('SELECT * FROM ask_threads WHERE id = ? AND review_key = ?', id, key)
   if (!row) throw new HttpError(404, 'thread not found')
-  const messages = [...JSON.parse(row.messages), { role: 'user' as const, text: input.question, at: db.now() }]
+  const messages = [...JSON.parse(row.messages), { role: 'user' as const, text: question, at: db.now() }]
   const save = (sessionId?: string) => db.run('UPDATE ask_threads SET messages = ?, session_id = COALESCE(?, session_id), updated_at = ? WHERE id = ?',
     JSON.stringify(messages), sessionId ?? null, db.now(), id)
   save()
 
-  const d = st.index.find(input.symbol, input.file)
-  const at = (list: Def[]) => list.map((c) => `- ${c.file}:${c.startLine} ${c.name}`).join('\n') || '(none found)'
-  const first = prompts.fill(ownPrompts(st), 'ask', {
-    symbol: input.symbol, file: input.file, question: input.question, intent: intent(st),
-    where: d ? ` (${d.file}:${d.startLine}-${d.endLine})` : '',
-    code: d ? st.index.body(d).slice(0, 12000) : '(symbol not found by code intel)',
-    callers: at(d ? st.index.callers(d.name) : []), callees: at(d ? st.index.callees(d) : []),
-    diff: fileDiff(st, input.file).slice(0, 20000) || '(file unchanged)',
-  })
+  await st.askReady
+  const first = prompts.fill(ownPrompts(st), 'ask', { question, intent: intent(st), ...askAbout(st, toThread(row)) })
   try {
     const r = await interactive(st.cfg.agents.default, {
       tools: 'read', cwd: await readWorktree(st), persist: true, resume: row.session_id ?? undefined,
       system: first.system,
-      prompt: row.session_id ? input.question : first.prompt,
+      prompt: row.session_id ? question : first.prompt,
       modelName: defaultModel(st.cfg, st.cfg.agents.default),
     })
     messages.push({ role: 'assistant', text: r.text, at: db.now() })
@@ -550,7 +638,7 @@ export async function flow(key: string, question: string): Promise<Flow> {
 
 export async function setFile(key: string, input: { path: string; override?: 'important' | 'boring' | null; reviewed?: boolean }) {
   const st = await state(key)
-  if (!st.files.some((f) => f.path === input.path)) throw new HttpError(400, `not a changed file: ${input.path}`)
+  changedFile(st, input.path)
   if (input.override !== undefined && input.override !== null && !['important', 'boring'].includes(input.override)) throw new HttpError(400, 'override must be important, boring or null')
   db.run('INSERT OR IGNORE INTO review_files (review_key, path) VALUES (?, ?)', key, input.path)
   if (input.override !== undefined) db.run('UPDATE review_files SET class_override = ? WHERE review_key = ? AND path = ?', input.override, key, input.path)
@@ -581,7 +669,7 @@ export async function addComment(key: string, input: { file: string; line?: numb
   if (typeof input.text !== 'string' || !input.text.trim()) throw new HttpError(400, 'say what should change')
   if (!['line', 'symbol', 'ask'].includes(input.source)) throw new HttpError(400, 'source must be line, symbol or ask')
   if (typeof input.file !== 'string' || !input.file) throw new HttpError(400, 'file is required')
-  // Fixes may be about any file of the repo at this commit (Ask and hover reach unchanged files too).
+  // Fixes may be about any file of the repo at this commit (Ask reaches unchanged files too).
   if (!st.files.some((f) => f.path === input.file) && !st.index.files.has(input.file)) throw new HttpError(400, `unknown file: ${input.file}`)
   const line = input.line === undefined || input.line === null ? null : Number(input.line)
   if (line !== null && (!Number.isInteger(line) || line < 1)) throw new HttpError(400, 'line must be a positive number')

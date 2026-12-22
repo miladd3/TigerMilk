@@ -4,8 +4,8 @@ A self-hosted software factory for one developer (see [SPEC.md](SPEC.md)). AI ag
 
 This build covers milestones M1–M3:
 
-- **M1 review UI**: any local branch or GitHub pull request. Important files in full, boring files collapsed with an AI summary (rules from `factory.yaml`, AI flags, your override). Hover labels (one word + one sentence), Ask per symbol saved as review notes, runtime flow with every step checked against the code. tree-sitter code intel for TypeScript/JavaScript, Python and Rust.
-- **M2 agents**: `claude` (stream-json) and `codex` (`app-server`) runners, one git worktree per task, a queue where hover/Ask/flow always go first, background runs that stop at `reserve_for_review`, and pause/resume of the same agent session at the plan limit (SPEC §8.2), with `wait`, `switch_agent` and `api_key` modes.
+- **M1 review UI**: any local branch or GitHub pull request. Important files in full, boring files collapsed with an AI summary (rules from `factory.yaml`, AI flags, your override). Why each file changed, and a card on each change with the reason and the line that proves it; what you asked the agent, matched to the changes it wrote, with a warning on files nobody asked for; Ask about a change or a file, saved as review notes; runtime flow with every step checked against the code. tree-sitter code intel for TypeScript/JavaScript, Python and Rust.
+- **M2 agents**: `claude` (stream-json) and `codex` (`app-server`) runners, one git worktree per task, a queue where Ask, flow and explanations you ask for always go first, background runs that stop at `reserve_for_review`, and pause/resume of the same agent session at the plan limit (SPEC §8.2), with `wait`, `switch_agent` and `api_key` modes.
 - **M3 pipeline**: board, spec with touch map, the three gates (spec, code review, merge), verify commands plus an AI second-opinion review, PR creation, merge, and a `factory.yaml` editor (form or raw YAML).
 
 On top of the pipeline, a task is a conversation (the home page is a prompt box; the board moved to `/board`):
@@ -14,7 +14,7 @@ On top of the pipeline, a task is a conversation (the home page is a prompt box;
 - **Read the spec as a page**: the agent writes HTML with diagrams (or Markdown, `spec.format` in `factory.yaml`). Ask about it in a chat, say what to change to get a new draft, or go back to an earlier one.
 - **Edit the spec at its gate**: goal, criteria, and each touch-map path as Important, Boring or Don't touch. A class you pick wins in the review. Locked paths (files or globs) are listed in the agent's prompt, and any change to them is reverted after the run, logged, and sent back to the agent. Unlock from the task page.
 - **Preview**: with `preview.command` in `factory.yaml`, Factory runs the task's branch (and, to compare, the base branch) on a free `$PORT` and shows it in the page.
-- **Fix this** in the review: click a line number, or "Fix this…" on a name, to save a change request. Open fixes go to the agent with Request changes and block Approve until then.
+- **Fix this** in the review: click a line number, or "Fix this…" on the card of a change, to save a change request. Open fixes go to the agent with Request changes and block Approve until then.
 - **Discussions**: talk freely to `claude` or `codex` about a repository, see HTML pages it draws as cards in the chat, and turn the talk into a pull request or a pipeline task (SPEC §6.5).
 - **What next?** on a merged task starts a follow-up task from what you type and the AI review's leftover notes.
 
@@ -90,11 +90,13 @@ Server environment variables:
 | `FACTORY_SETUP` | none (`1` in Docker) | Stay locked until the setup code is entered and a password chosen |
 | `FACTORY_REPOS` | `./data/repos` | Where repositories picked from GitHub are cloned |
 | `FACTORY_DATA_DIR` | `./data` | SQLite database and worktrees |
-| `FACTORY_MODEL_FAST` / `FACTORY_MODEL_SMART` | `haiku` / `sonnet` | claude models for labels/overview and for everything else |
+| `FACTORY_MODEL_FAST` / `FACTORY_MODEL_SMART` | `haiku` / `sonnet` | claude models for the explanations on the review page and for everything else |
 | `FACTORY_MODEL_CODEX` | codex default | codex model |
 | `GITHUB_TOKEN` | none | Instead of connecting GitHub on the welcome page. For PR review, push and PR creation (fine-grained token: contents and pull requests read/write) |
 | `FACTORY_ANTHROPIC_API_KEY` | none | Only for `on_limit: api_key`; passed to the `claude` CLI, never stored |
 | `FACTORY_MAX_DISCUSSIONS` | `2` | How many discussions can be answered at the same time, next to the task runs |
+| `FACTORY_SESSIONS` | on | `0` stops the review from reading the session logs of Claude Code, Codex and Copilot on this machine to find what was asked (reviews of tasks don't need them) |
+| `FACTORY_VSCODE_USER` | found by itself | VS Code `User` folder with the Copilot chats, when it is not in the usual place |
 | `FACTORY_NOTIFY_URL` | none | Webhook for pause/resume and "needs you" notifications (ntfy-compatible POST) |
 | `FACTORY_WINDOW_TOKENS` | none | Token budget of one plan window, used only when a CLI doesn't report its usage |
 | `FACTORY_ALLOWED_HOSTS` | none | Extra host names (comma separated) the UI may be opened by when no password is set. Without a password, only IP addresses, `localhost` and Tailscale `*.ts.net` names are accepted (protection against DNS rebinding) |

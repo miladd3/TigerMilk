@@ -44,7 +44,7 @@ const rows = computed(() => props.usage.providers.filter((p) => p.available || p
   border: 1px solid var(--color-text);
 }
 .usage-meter-fill { position: absolute; inset: 0 auto 0 0; width: var(--usage); background: var(--color-text); }
-/* The tick where background runs stop: the rest is kept for hover, Ask and flow. */
+/* The tick where background runs stop: the rest is kept for Ask and flow. */
 .usage-meter-reserve { position: absolute; top: -3px; bottom: -3px; left: var(--reserve); width: 2px; background: var(--color-warn); }
 .usage-meter-value { font-variant-numeric: tabular-nums; min-width: 3ch; }
 .usage-meter-estimate { color: var(--color-text-muted); }

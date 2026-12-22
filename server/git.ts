@@ -126,13 +126,19 @@ export async function fileAt(repo: string, sha: string, path: string): Promise<s
 }
 
 export async function unifiedDiff(repo: string, from: string, to: string, context = 3): Promise<string> {
-  return git(repo, ['diff', '-M', `-U${context}`, from, to])
+  return git(repo, ['-c', 'core.quotepath=false', 'diff', '-M', `-U${context}`, from, to])
 }
 
-/** Added line numbers (in the new file) and removed blocks, from a zero-context diff. */
-export async function lineChanges(repo: string, from: string, to: string, path: string, oldPath?: string) {
+/** The lines one commit added and removed, as a diff without context or rename detection. */
+export async function commitDiff(repo: string, sha: string): Promise<string> {
+  return git(repo, ['-c', 'core.quotepath=false', 'diff', '--no-renames', '-U0', `${sha}^`, sha])
+}
+
+/** Added line numbers (in the new file) and removed blocks, from a zero-context diff.
+ *  `text`: diff it as text even if `.gitattributes` says `-diff` (generated files often do). */
+export async function lineChanges(repo: string, from: string, to: string, path: string, oldPath?: string, text = false) {
   const paths = oldPath ? [oldPath, path] : [path]
-  const out = await git(repo, ['diff', '-M', '-U0', from, to, '--', ...paths])
+  const out = await git(repo, ['diff', '-M', '-U0', ...(text ? ['--text'] : []), from, to, '--', ...paths])
   const addedLines: number[] = []
   const removed: RemovedBlock[] = []
   let newLine = 0
@@ -148,10 +154,41 @@ export async function lineChanges(repo: string, from: string, to: string, path: 
       continue
     }
     if (!block) continue
-    if (line.startsWith('-') && !line.startsWith('---')) block.lines.push(line.slice(1))
-    else if (line.startsWith('+') && !line.startsWith('+++')) addedLines.push(newLine++)
+    // File headers only come before a file's first hunk, so "--- x" in here is a removed line "-- x".
+    if (line.startsWith('diff --git ')) block = null
+    else if (line.startsWith('-')) block.lines.push(line.slice(1))
+    else if (line.startsWith('+')) addedLines.push(newLine++)
   }
   return { addedLines, removed: removed.filter((b) => b.lines.length > 0) }
+}
+
+/** Paths that `.gitattributes` at commit `sha` marks `linguist-generated` (build output, bundles, lockfiles). */
+export async function generatedPaths(repo: string, sha: string, paths: string[]): Promise<Set<string>> {
+  const found = new Set<string>()
+  if (!paths.length) return found
+  const input = `${paths.join('\0')}\0`
+  const args = ['-z', '--stdin', 'linguist-generated']
+  // --source reads .gitattributes from the commit (git 2.40+); older git falls back to the main checkout.
+  const out = await git(repo, ['check-attr', `--source=${sha}`, ...args], { input })
+    .catch(() => git(repo, ['check-attr', ...args], { input }))
+    .catch(() => '')
+  const parts = out.split('\0')
+  for (let i = 0; i + 2 < parts.length; i += 3) if (parts[i + 2] === 'set' || parts[i + 2] === 'true') found.add(parts[i])
+  return found
+}
+
+/** When a commit was made (ms). */
+export async function commitTime(repo: string, sha: string): Promise<number> {
+  return Number((await git(repo, ['show', '-s', '--format=%ct', sha])).trim()) * 1000
+}
+
+/** The commits with no parent that `rev` grows from: the same in every clone of a repository. */
+export async function rootCommits(repo: string, rev = 'HEAD'): Promise<string[]> {
+  try {
+    return (await git(repo, ['rev-list', '--max-parents=0', rev])).split('\n').map((l) => l.trim()).filter(Boolean)
+  } catch {
+    return []
+  }
 }
 
 export async function listTree(repo: string, sha: string): Promise<string[]> {
