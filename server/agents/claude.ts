@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process'
 import { env } from '../env.ts'
 import { safeEnv } from '../childenv.ts'
 import { killGroup, track } from '../procs.ts'
+import { modelOf } from './model.ts'
 import { strictSchema } from './schema.ts'
 import { isLimitMessage, parseResetTime } from './limits.ts'
 import { LimitError, type AgentRequest, type AgentResult, type Provider, type UsageReporter } from './types.ts'
@@ -21,7 +22,7 @@ export function claudeArgs(req: AgentRequest): string[] {
     '-p',
     '--output-format', 'stream-json',
     '--verbose',
-    '--model', req.model === 'fast' ? env.models.fast : env.models.smart,
+    '--model', modelOf('claude', req),
     // Ignore the user's own settings, hooks and MCP servers: runs must be reproducible.
     '--setting-sources', '',
     '--strict-mcp-config',

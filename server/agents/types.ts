@@ -9,6 +9,8 @@ export interface AgentRequest {
   cwd: string
   /** fast = labels/overview; smart = everything else. */
   model?: 'fast' | 'smart'
+  /** The model factory.yaml names; wins over `model`. */
+  modelName?: string
   tools: ToolMode
   /** JSON schema the final answer must follow. */
   schema?: object

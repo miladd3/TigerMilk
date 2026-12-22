@@ -109,8 +109,10 @@ route('DELETE', '/api/tasks/:id/preview', async (p, q) => {
   return preview.list(int(p.id))
 })
 route('POST', '/api/tasks/:id/answer', (p, _, b) => pipeline.answer(int(p.id), b.answer))
+route('POST', '/api/tasks/:id/pass-step', (p) => pipeline.passStep(int(p.id)))
 route('POST', '/api/tasks/:id/retry', (p) => pipeline.retry(int(p.id)))
 route('POST', '/api/tasks/:id/merge', (p, _, b) => pipeline.merge(int(p.id), b))
+route('GET', '/api/runs/:id/prompts', (p) => pipeline.sentPrompts(int(p.id)))
 route('GET', '/api/runs/:id/events', (p, q) => pipeline.runEvents(int(p.id), Number(q.get('after') ?? 0)))
 
 // discussions

@@ -1,7 +1,7 @@
 // factory.yaml (SPEC §7): read, validate, classify files, and write edits back keeping comments.
 import { matchesGlob } from 'node:path'
 import { isMap, isSeq, parseDocument, YAMLSeq, type Document } from 'yaml'
-import type { FactoryConfig, FileClass, ImportanceRule } from '../shared/types.ts'
+import type { FactoryConfig, FileClass, ImportanceRule, PipelineStep, ProviderName } from '../shared/types.ts'
 
 export const DEFAULT_YAML = `version: 1
 
@@ -10,6 +10,8 @@ agents:
   spec: claude
   implement: claude
   review: claude           # set to codex for a second opinion from a different model
+  # Choose a model with the long form:  spec: { use: claude, model: opus }
+  # fast_model: haiku      # for labels and the overview on the review page
 
 spec:
   format: html             # html (a page with diagrams) | md
@@ -47,6 +49,15 @@ git:
   host: github
   branch_prefix: factory/
 
+# Your own steps, after implement or after verify. Prompts are Markdown files in this repo.
+# steps:
+#   - name: security-check
+#     after: implement
+#     prompt: .factory/steps/security-check.md   # or  command: npm audit
+#     tools: read            # read | edit
+#     on_fail: implement     # implement | ask_me
+# skip: [spec]               # spec, ai_review
+
 # Try a task's change in the browser: run from its worktree, with PORT set to a free port.
 # preview:
 #   command: npm run dev -- --port $PORT --host 0.0.0.0
@@ -60,6 +71,9 @@ function defaults(): FactoryConfig {
   return {
     version: 1,
     agents: { default: 'claude', spec: 'claude', implement: 'claude', review: 'claude' },
+    models: {},
+    steps: [],
+    skip: [],
     spec: { format: 'html' },
     limits: { max_parallel_runs: 2, reserve_for_review: 85, on_limit: 'wait', api_key_monthly_cap: 20, max_retries: 3 },
     importance: {
@@ -112,6 +126,51 @@ function bool(v: unknown, where: string, problems: string[]): boolean | undefine
   return undefined
 }
 
+function modelName(v: unknown, where: string, problems: string[]): string | undefined {
+  if (v === undefined || v === null) return undefined
+  if (typeof v === 'string' && /^\w[\w.:/[\]-]*$/.test(v)) return v
+  problems.push(`${where}: expected a model name like opus, got ${JSON.stringify(v)}`)
+  return undefined
+}
+
+function unknownKeys(v: object, known: string[], where: string, problems: string[]) {
+  for (const k of Object.keys(v)) if (!known.includes(k)) problems.push(`${where}: unknown key ${k} (${known.join(', ')})`)
+}
+
+const STEP_KEYS = ['name', 'after', 'prompt', 'command', 'agent', 'model', 'tools', 'on_fail']
+
+function steps(raw: unknown, problems: string[]): PipelineStep[] {
+  if (raw === undefined || raw === null) return []
+  if (!Array.isArray(raw)) return problems.push('steps: expected a list of steps'), []
+  const out: PipelineStep[] = []
+  raw.forEach((s: Record<string, unknown>, i) => {
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return void problems.push(`steps[${i}]: expected a mapping`)
+    const name = typeof s.name === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(s.name) ? s.name : undefined
+    if (!name) return void problems.push(`steps[${i}].name: expected lowercase letters, digits and "-", got ${JSON.stringify(s.name)}`)
+    const at = `steps.${name}`
+    const before = problems.length
+    if (out.some((o) => o.name === name)) problems.push(`${at}: two steps have this name`)
+    unknownKeys(s, STEP_KEYS, at, problems)
+    const step: PipelineStep = {
+      name,
+      after: oneOf(s.after, ['implement', 'verify'] as const, `${at}.after`, problems) ?? 'implement',
+      tools: oneOf(s.tools, ['read', 'edit'] as const, `${at}.tools`, problems) ?? 'read',
+      on_fail: oneOf(s.on_fail, ['implement', 'ask_me'] as const, `${at}.on_fail`, problems) ?? 'implement',
+      agent: oneOf(s.agent, PROVIDERS, `${at}.agent`, problems),
+      model: modelName(s.model, `${at}.model`, problems),
+    }
+    if (!s.prompt === !s.command) problems.push(`${at}: give it a prompt or a command`)
+    else if (s.command) {
+      if (typeof s.command === 'string' && s.command.trim()) step.command = s.command.trim()
+      else problems.push(`${at}.command: expected a shell command`)
+    } else if (typeof s.prompt === 'string' && /^\.factory\/[\w./-]+\.md$/.test(s.prompt) && !s.prompt.split('/').includes('..')) step.prompt = s.prompt
+    else problems.push(`${at}.prompt: expected a Markdown file under .factory/, like .factory/steps/${name}.md`)
+    if (step.after === 'verify' && step.tools === 'edit') problems.push(`${at}: a step after verify can't change files, because the checks have already run (use after: implement)`)
+    if (problems.length === before) out.push(step)
+  })
+  return out
+}
+
 /** Validate a parsed YAML object. Unknown or bad values are reported and replaced by defaults. */
 export function validate(raw: unknown): { config: FactoryConfig; problems: string[] } {
   const problems: string[] = []
@@ -122,9 +181,24 @@ export function validate(raw: unknown): { config: FactoryConfig; problems: strin
   if (r.version !== undefined && r.version !== 1) problems.push(`version: only version 1 is supported`)
 
   const a = r.agents ?? {}
-  cfg.agents.default = oneOf(a.default, PROVIDERS, 'agents.default', problems) ?? cfg.agents.default
-  for (const k of ['spec', 'implement', 'review'] as const) {
-    cfg.agents[k] = oneOf(a[k], PROVIDERS, `agents.${k}`, problems) ?? (a.default ? cfg.agents.default : cfg.agents[k])
+  // `spec: claude`, or `spec: { use: claude, model: opus }`.
+  const agent = (k: 'default' | 'spec' | 'implement' | 'review'): ProviderName | undefined => {
+    const v = a[k]
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return oneOf(v, PROVIDERS, `agents.${k}`, problems)
+    unknownKeys(v, ['use', 'model'], `agents.${k}`, problems)
+    const model = modelName(v.model, `agents.${k}.model`, problems)
+    if (model) cfg.models[k] = model
+    return oneOf(v.use, PROVIDERS, `agents.${k}.use`, problems)
+  }
+  cfg.agents.default = agent('default') ?? cfg.agents.default
+  for (const k of ['spec', 'implement', 'review'] as const) cfg.agents[k] = agent(k) ?? (a.default ? cfg.agents.default : cfg.agents[k])
+  const fast = modelName(a.fast_model, 'agents.fast_model', problems)
+  if (fast) cfg.models.fast = fast
+
+  cfg.steps = steps(r.steps, problems)
+  if (r.skip !== undefined && r.skip !== null) {
+    if (Array.isArray(r.skip)) cfg.skip = r.skip.map((s: unknown, i: number) => oneOf(s, ['spec', 'ai_review'] as const, `skip[${i}]`, problems)).filter((s) => s !== undefined)
+    else problems.push('skip: expected a list, like [spec]')
   }
 
   const sp = r.spec ?? {}
@@ -214,7 +288,10 @@ export function applyConfig(text: string, cfg: FactoryConfig): string {
     if (doc.getIn(path) !== value) doc.setIn(path, value)
   }
   set(['version'], 1)
-  for (const k of ['default', 'spec', 'implement', 'review'] as const) set(['agents', k], cfg.agents[k])
+  for (const k of ['default', 'spec', 'implement', 'review'] as const) {
+    // The long form keeps its model, unless the agent changes: a model belongs to its agent.
+    if (!isMap(doc.getIn(['agents', k])) || cfg.agents[k] !== parseConfig(text).config.agents[k]) set(['agents', k], cfg.agents[k])
+  }
   // Only written when it says something new, so saving the form leaves older files alone.
   if (doc.hasIn(['spec', 'format']) || cfg.spec.format !== 'html') set(['spec', 'format'], cfg.spec.format)
   set(['limits', 'max_parallel_runs'], cfg.limits.max_parallel_runs)
@@ -260,7 +337,12 @@ function stringifyFresh(cfg: FactoryConfig): string {
   return applyConfig(DEFAULT_YAML, cfg)
 }
 
+/** The files that steer Factory itself. */
+const STEERING = /^(factory\.yaml$|\.factory\/)/
+
 export function classify(path: string, cfg: FactoryConfig): { class: FileClass; source: 'rule' | 'default' } {
+  // No rule can hide a change to the rules.
+  if (STEERING.test(path)) return { class: 'important', source: 'rule' }
   for (const r of cfg.importance.rules) if (matchesGlob(path, r.path)) return { class: r.class, source: 'rule' }
   return { class: cfg.importance.default, source: 'default' }
 }

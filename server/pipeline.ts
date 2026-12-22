@@ -6,6 +6,7 @@ import { existsSync, mkdirSync } from 'node:fs'
 import { matchesGlob, resolve } from 'node:path'
 import * as db from './db.ts'
 import * as git from './git.ts'
+import * as prompts from './prompts.ts'
 import * as repos from './repos.ts'
 import * as review from './review.ts'
 import * as usage from './usage.ts'
@@ -18,11 +19,12 @@ import { classify } from './config.ts'
 import { schedule } from './queue.ts'
 import { safeEnv } from './childenv.ts'
 import { providers } from './agents/index.ts'
-import { LimitError, type AgentRequest } from './agents/types.ts'
-import { SPEC_CHANGE_PROMPT, SPEC_PAGE_PROMPT, SPEC_PROMPT, SPEC_SCHEMA, SPEC_SYSTEM, cleanPage, draftText, pageForBuild } from './spec.ts'
+import { defaultModel, modelOf } from './agents/model.ts'
+import { LimitError, type AgentRequest, type AgentResult } from './agents/types.ts'
+import { SPEC_SCHEMA, cleanPage, draftText, pageForBuild } from './spec.ts'
 import { host as defaultHost, type GitHost } from './github.ts'
 import type {
-  Approval, Decision, FactoryConfig, FileClass, Gate, MessageEffect, ProviderName, Run, RunEvent, RunStage, SpecDraftInfo, SpecFormat, SpecPage, Task, TaskChange,
+  Approval, Decision, FactoryConfig, FileClass, Gate, MessageEffect, PipelineStep, ProviderName, Run, RunEvent, RunStage, SentPrompt, SpecDraftInfo, SpecFormat, SpecPage, Task, TaskChange,
   TaskDetail, TaskMessage, TaskSpec, TaskState, TouchItem, VerifyReport, VerifyResult,
 } from '../shared/types.ts'
 
@@ -38,17 +40,18 @@ interface TaskRow {
   id: number; repo_id: number; title: string; body: string; state: TaskState; base: string; branch: string | null
   worktree: string | null; limit_until: number | null; question: string | null; error: string | null; attempts: number
   pr_number: number | null; pr_url: string | null; review_key: string | null; feedback: string; created_at: string; updated_at: string
-  parent_id: number | null; discussion_id: number | null
+  parent_id: number | null; discussion_id: number | null; setup: string | null; blocked_step: RunStage | null
 }
 interface RunRow {
   id: number; task_id: number; stage: RunStage; agent: ProviderName; status: Run['status']; session_id: string | null
   tokens: number; cost_usd: number; attempt: number; resume_at: number | null; error: string | null; started_at: string; finished_at: string | null
+  no_agent: number | null
 }
 
 const toTask = (r: TaskRow): Task => ({
   id: r.id, repoId: r.repo_id, title: r.title, body: r.body, state: r.state, base: r.base,
   branch: r.branch ?? undefined, worktree: r.worktree ?? undefined, limitUntil: r.limit_until && r.limit_until > Date.now() ? r.limit_until : undefined,
-  question: r.question ?? undefined, error: r.error ?? undefined, attempts: r.attempts,
+  question: r.question ?? undefined, blockedStep: r.blocked_step ? stepName(r.blocked_step) : undefined, error: r.error ?? undefined, attempts: r.attempts,
   pr: r.pr_number ? { number: r.pr_number, url: r.pr_url ?? '' } : undefined, reviewKey: r.review_key ?? undefined,
   parentId: r.parent_id ?? undefined, discussionId: r.discussion_id ?? undefined, createdAt: r.created_at, updatedAt: r.updated_at,
 })
@@ -61,7 +64,7 @@ function lastActivity(runId: number): Pick<Run, 'lastActivity' | 'lastActivityAt
 const toRun = (r: RunRow): Run => ({
   id: r.id, taskId: r.task_id, stage: r.stage, agent: r.agent, status: r.status, sessionId: r.session_id ?? undefined,
   tokens: r.tokens, costUsd: r.cost_usd, attempt: r.attempt, resumeAt: r.resume_at ?? undefined, error: r.error ?? undefined,
-  startedAt: r.started_at, finishedAt: r.finished_at ?? undefined,
+  startedAt: r.started_at, finishedAt: r.finished_at ?? undefined, noAgent: r.no_agent ? true : undefined,
   ...(r.status === 'running' ? lastActivity(r.id) : {}),
 })
 
@@ -129,6 +132,40 @@ async function exclusive<T>(id: number, fn: () => Promise<T>): Promise<T> {
 export async function assertConfigOk(repoPath: string) {
   const doc = await repos.readConfig(repoPath)
   if (doc.problems.length) throw new HttpError(400, `fix factory.yaml first (Settings): ${doc.problems.join('; ')}`)
+}
+
+/** What a task keeps from its start on, so an edit to the pipeline doesn't change the rules halfway. */
+const PINNED = ['agents', 'models', 'spec', 'steps', 'skip', 'gates', 'verify'] as const
+interface Setup { cfg: FactoryConfig; prompts: prompts.PromptSet }
+
+/** Take the repo's pipeline as it is now, at the start of a task and on Retry. */
+async function pinSetup(id: number): Promise<Setup> {
+  const path = repos.byId(taskRow(id).repo_id).path
+  await assertConfigOk(path)
+  const cfg = await repos.config(path)
+  const set = prompts.read(path, cfg.steps).set
+  db.run('UPDATE tasks SET setup = ? WHERE id = ?', JSON.stringify({ cfg: Object.fromEntries(PINNED.map((k) => [k, cfg[k]])), prompts: set }), id)
+  return { cfg, prompts: set }
+}
+
+/** The pipeline a task runs on. Limits, importance and git are the repo's current ones. */
+async function setupOf(id: number): Promise<Setup> {
+  const t = taskRow(id)
+  const path = repos.byId(t.repo_id).path
+  const cfg = await repos.config(path)
+  if (!t.setup) return { cfg, prompts: prompts.read(path, cfg.steps).set }
+  const pinned = JSON.parse(t.setup) as { cfg: Partial<FactoryConfig>; prompts: prompts.PromptSet }
+  return { cfg: { ...cfg, ...pinned.cfg }, prompts: pinned.prompts }
+}
+
+const stepName = (stage: RunStage) => stage.replace(/^step:/, '')
+const stepOf = (cfg: FactoryConfig, stage: RunStage): PipelineStep | undefined =>
+  stage.startsWith('step:') ? cfg.steps.find((s) => s.name === stepName(stage)) : undefined
+
+/** What runs once the code is written, in order. */
+function afterCode(cfg: FactoryConfig): RunStage[] {
+  const own = (after: PipelineStep['after']) => cfg.steps.filter((s) => s.after === after).map((s): RunStage => `step:${s.name}`)
+  return [...own('implement'), 'verify', ...own('verify')]
 }
 
 function addApproval(taskId: number, gate: Gate, decision: Decision, comment?: string, messageId?: number) {
@@ -239,6 +276,8 @@ function lockedPaths(taskId: number): string[] {
 }
 const isLocked = (path: string, locks: string[]) => locks.some((g) => g === path || matchesGlob(path, g))
 
+const taskText = (t: TaskRow) => `Task: ${t.title}${t.body ? `\n\nDetails:\n${t.body}` : ''}`
+
 function specText(taskId: number): string | undefined {
   const s = spec(taskId)
   if (!s) return undefined
@@ -307,6 +346,12 @@ export async function changes(id: number): Promise<TaskChange[]> {
   }))
 }
 
+/** The exact text each start or resume of a run sent to its agent. */
+export function sentPrompts(runId: number): SentPrompt[] {
+  return db.all<Omit<SentPrompt, 'resumed'> & { resumed: number }>('SELECT id, at, agent, model, system, prompt, answer, resumed FROM run_prompts WHERE run_id = ? ORDER BY id', runId)
+    .map((x) => ({ ...x, resumed: !!x.resumed }))
+}
+
 export function runEvents(runId: number, after = 0): RunEvent[] {
   return db.all<{ id: number; run_id: number; at: string; kind: RunEvent['kind']; text: string }>(
     'SELECT * FROM run_events WHERE run_id = ? AND id > ? ORDER BY id LIMIT 1000', runId, after,
@@ -337,11 +382,16 @@ export async function start(id: number): Promise<Task> {
   const r = expect(id, ['backlog'])
   const repo = repos.byId(r.repo_id)
   await connect.refresh(repo, r.base)
-  await assertConfigOk(repo.path)
+  const { cfg } = await pinSetup(id)
   // The refresh takes a moment: a second click must not start it twice.
   expect(id, ['backlog'])
-  setState(id, 'speccing', { error: null })
-  await startRun(id, 'spec')
+  if (cfg.skip.includes('spec')) {
+    patchTask(id, { error: null })
+    await beginImplement(id)
+  } else {
+    setState(id, 'speccing', { error: null })
+    await startRun(id, 'spec')
+  }
   return toTask(taskRow(id))
 }
 
@@ -462,7 +512,7 @@ async function codeChanges(id: number, text: string, messageId?: number, fromRev
     if (fixes.length) text = `${text}${text ? '\n' : ''}Fixes asked for on the review:\n${fixes.join('\n')}`
   } else if (r.state === 'verifying') {
     // The checks are for code the human already wants changed: stop them.
-    for (const run of db.all<RunRow>("SELECT * FROM runs WHERE task_id = ? AND stage = 'verify' AND status IN ('queued', 'running', 'waiting_limit')", id)) {
+    for (const run of db.all<RunRow>("SELECT * FROM runs WHERE task_id = ? AND (stage = 'verify' OR stage LIKE 'step:%') AND status IN ('queued', 'running', 'waiting_limit')", id)) {
       patchRun(run.id, { status: 'cancelled', finished_at: db.now(), error: 'stopped: the human asked for changes' })
       aborts.get(run.id)?.abort()
     }
@@ -477,7 +527,7 @@ async function codeChanges(id: number, text: string, messageId?: number, fromRev
   }
   addFeedback(id, `The human wants changes:\n${text}`)
   setState(id, 'implementing', { attempts: 0 })
-  await startRun(id, 'implement', { resume: lastSession(id, 'implement'), note: CHANGES })
+  await startRun(id, 'implement', { resume: lastSession(id, 'implement'), note: 'resume-changes' })
 }
 
 /** The newest session of a stage, so a new run can continue the agent's own conversation. */
@@ -525,24 +575,40 @@ export function answer(id: number, text: string): Promise<Task> {
   return exclusive(id, () => answerNow(id, text))
 }
 async function answerNow(id: number, text: string): Promise<Task> {
-  expect(id, ['blocked'])
+  const from = expect(id, ['blocked']).blocked_step
   if (typeof text !== 'string' || !text.trim()) throw new HttpError(400, 'answer is required')
   const q = taskRow(id).question
-  addFeedback(id, `You asked: ${q}\nThe human answered: ${text.trim()}`)
-  setState(id, 'implementing', { question: null })
+  addFeedback(id, `${from ? '' : 'You asked: '}${q}\nThe human answered: ${text.trim()}`)
+  setState(id, 'implementing', { question: null, blocked_step: null })
   await startRun(id, 'implement')
   return toTask(taskRow(id))
 }
+
+/** One of the repo's own steps stopped the task, and the human lets it go on as it is. */
+export function passStep(id: number): Promise<Task> {
+  return exclusive(id, async () => {
+    const stage = expect(id, ['blocked']).blocked_step
+    if (!stage) throw new HttpError(409, 'the agent needs an answer to go on')
+    patchTask(id, { question: null, blocked_step: null })
+    log(lastRun(id)!.id, 'text', 'You let the task go on without a fix.')
+    await advance(id, (await setupOf(id)).cfg, stage)
+    return toTask(taskRow(id))
+  })
+}
+
+const lastRun = (id: number) => db.get<RunRow>('SELECT * FROM runs WHERE task_id = ? ORDER BY id DESC LIMIT 1', id)
 
 /** Failed task: try the failed stage again with a fresh retry budget. */
 export function retry(id: number): Promise<Task> {
   return exclusive(id, () => retryNow(id))
 }
 async function retryNow(id: number): Promise<Task> {
-  const t = expect(id, ['failed'])
-  await assertConfigOk(repos.byId(t.repo_id).path)
-  const last = db.get<RunRow>('SELECT * FROM runs WHERE task_id = ? ORDER BY id DESC LIMIT 1', id)
-  const stage: RunStage = last?.stage ?? 'spec'
+  expect(id, ['failed'])
+  const { cfg } = await pinSetup(id)
+  const last = lastRun(id)?.stage ?? 'spec'
+  // The pipeline may have changed since: a stage that is gone gives way to the one that comes now.
+  const stage: RunStage = last === 'spec' ? (cfg.skip.includes('spec') ? 'implement' : 'spec')
+    : last === 'implement' || afterCode(cfg).includes(last) ? last : afterCode(cfg)[0]
   const state: TaskState = stage === 'spec' ? 'speccing' : stage === 'implement' ? 'implementing' : 'verifying'
   setState(id, state, { error: null, attempts: 0 })
   await startRun(id, stage)
@@ -599,6 +665,7 @@ export async function remove(id: number) {
   if (r.branch && r.state !== 'done') await git.deleteBranch(repoPath, r.branch)
   db.tx(() => {
     db.run('DELETE FROM run_events WHERE run_id IN (SELECT id FROM runs WHERE task_id = ?)', id)
+    db.run('DELETE FROM run_prompts WHERE run_id IN (SELECT id FROM runs WHERE task_id = ?)', id)
     db.run('DELETE FROM runs WHERE task_id = ?', id)
     db.run('DELETE FROM specs WHERE task_id = ?', id)
     db.run('DELETE FROM spec_drafts WHERE task_id = ?', id)
@@ -672,22 +739,31 @@ export async function pollMerged() {
 const aborts = new Map<number, AbortController>()
 
 function providerFor(cfg: FactoryConfig, stage: RunStage): ProviderName {
+  if (stage.startsWith('step:')) return stepOf(cfg, stage)?.agent ?? cfg.agents.default
   return stage === 'spec' ? cfg.agents.spec : stage === 'implement' ? cfg.agents.implement : cfg.agents.review
 }
+
+/** The model factory.yaml names for a stage. It belongs to the stage's agent: another one gets its own default. */
+function modelFor(cfg: FactoryConfig, stage: RunStage, agent: ProviderName): string | undefined {
+  const own = stage === 'spec' ? cfg.models.spec : stage === 'implement' ? cfg.models.implement : stage === 'verify' ? cfg.models.review : stepOf(cfg, stage)?.model
+  return (agent === providerFor(cfg, stage) && own) || defaultModel(cfg, agent)
+}
+
+/** Only commands run in this stage, so it needs no plan. */
+const needsNoAgent = (cfg: FactoryConfig, stage: RunStage) => !!stepOf(cfg, stage)?.command || (stage === 'verify' && cfg.skip.includes('ai_review'))
 
 /**
  * Queue a stage run. `resume` continues an earlier session of the same agent (the agent keeps its memory
  * of the task); `note` tells it why it is resumed.
  */
-async function startRun(taskId: number, stage: RunStage, opts: { agent?: ProviderName; resume?: string; note?: string } = {}) {
-  const t = taskRow(taskId)
-  const cfg = await repos.config(repos.byId(t.repo_id).path)
+async function startRun(taskId: number, stage: RunStage, opts: { agent?: ProviderName; resume?: string; note?: Note } = {}) {
+  const { cfg } = await setupOf(taskId)
   const preferred = providerFor(cfg, stage)
   const agent = opts.agent ?? (await chooseAgent(cfg, preferred))
   // A session only resumes on the agent that made it.
   const resume = agent === preferred && opts.resume && lastAgentOf(opts.resume) === agent ? opts.resume : null
-  const runId = db.run('INSERT INTO runs (task_id, stage, agent, status, session_id, attempt, started_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    taskId, stage, agent, 'queued', resume, 0, db.now())
+  const runId = db.run('INSERT INTO runs (task_id, stage, agent, status, session_id, attempt, started_at, no_agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    taskId, stage, agent, 'queued', resume, 0, db.now(), needsNoAgent(cfg, stage) ? 1 : 0)
   if (resume && opts.note) resumeNotes.set(runId, opts.note)
   emit({ type: 'run', taskId, runId })
   enqueue(runId)
@@ -697,8 +773,9 @@ function lastAgentOf(session: string): ProviderName | undefined {
   return db.get<{ agent: ProviderName }>('SELECT agent FROM runs WHERE session_id = ? ORDER BY id DESC LIMIT 1', session)?.agent
 }
 
-/** Why a resumed run is resumed, when it isn't a limit pause or a message (in memory; a restart falls back to CONTINUE). */
-const resumeNotes = new Map<number, string>()
+/** Why a resumed run is resumed, when it isn't a limit pause or a message (in memory; a restart falls back to resume-limit). */
+type Note = 'resume-limit' | 'resume-message' | 'resume-changes'
+const resumeNotes = new Map<number, Note>()
 
 /** While a provider is paused for its limit, on_limit: switch_agent sends new stages to the other one. */
 async function chooseAgent(cfg: FactoryConfig, preferred: ProviderName): Promise<ProviderName> {
@@ -717,24 +794,26 @@ function useApiKey(cfg: FactoryConfig, agent: ProviderName): boolean {
 function enqueue(runId: number, opts: { apiKey?: boolean } = {}) {
   const r = runRow(runId)
   const t = taskRow(r.task_id)
-  void repos.config(repos.byId(t.repo_id).path).then((cfg) => {
-    if (useApiKey(cfg, r.agent)) opts = { apiKey: true }
+  void setupOf(t.id).then((setup) => {
+    const { cfg } = setup
+    if (!r.no_agent && useApiKey(cfg, r.agent)) opts = { apiKey: true }
     return schedule({
       priority: 'background', provider: r.agent, maxParallel: cfg.limits.max_parallel_runs,
-      reserve: cfg.limits.reserve_for_review, onApiKey: opts.apiKey,
-      start: () => execute(runId, cfg, opts),
+      reserve: cfg.limits.reserve_for_review, onApiKey: opts.apiKey || !!r.no_agent,
+      start: () => execute(runId, setup, opts),
     })
   }).catch((e) => {
     // Could not even queue it (repo gone, config unreadable): fail visibly instead of staying queued forever.
     console.error(`[run ${runId}]`, e)
     if (runRow(runId)?.status === 'queued') {
       patchRun(runId, { status: 'failed', error: (e as Error).message, finished_at: db.now() })
-      setState(t.id, 'failed', { error: `could not start ${r.stage}: ${(e as Error).message}` })
+      setState(t.id, 'failed', { error: `could not start ${stepName(r.stage)}: ${(e as Error).message}` })
     }
   })
 }
 
-async function execute(runId: number, cfg: FactoryConfig, opts: { apiKey?: boolean }) {
+async function execute(runId: number, setup: Setup, opts: { apiKey?: boolean }) {
+  const { cfg } = setup
   let r = runRow(runId)
   if (r.status === 'cancelled') return
   const t = taskRow(r.task_id)
@@ -742,30 +821,22 @@ async function execute(runId: number, cfg: FactoryConfig, opts: { apiKey?: boole
   const resuming = !!r.session_id
   patchRun(runId, { status: 'running', resume_at: null })
   patchTask(t.id, { limit_until: null })
-  log(runId, 'status', `${resuming ? 'Resuming' : 'Starting'} ${r.stage} on ${r.agent}${opts.apiKey ? ' (API key)' : ''}`)
+  log(runId, 'status', `${resuming ? 'Resuming' : 'Starting'} ${stepName(r.stage)}${r.no_agent ? '' : ` on ${r.agent}`}${opts.apiKey ? ' (API key)' : ''}`)
   const abort = new AbortController()
   aborts.set(runId, abort)
   try {
-    if (r.stage === 'verify') return await executeVerify(runId, cfg, abort.signal)
-    const req = await buildRequest(r, t, repo.path, cfg)
-    const note = resumeNotes.get(runId) ?? CONTINUE
+    if (r.stage === 'verify') return await executeVerify(runId, setup, abort.signal)
+    if (r.stage !== 'spec' && r.stage !== 'implement') return await executeStep(runId, setup, opts, abort.signal)
+    const req = await buildRequest(r, t, repo.path, setup)
+    const note = resumeNotes.get(runId) ?? 'resume-limit'
     resumeNotes.delete(runId)
-    const result = await providers[r.agent].run<any>({
-      ...req,
-      resume: r.session_id ?? undefined,
-      prompt: resuming ? `${note}\n\n${req.prompt}` : req.prompt,
-      persist: true,
-      apiKey: opts.apiKey ? env.anthropicApiKey : undefined,
-      signal: abort.signal,
-      onSession: (id) => db.run('UPDATE runs SET session_id = ? WHERE id = ?', id, runId),
-      onLog: (kind, text) => log(runId, kind, text),
+    const result = await callAgent<any>(r, cfg, opts, abort.signal, {
+      ...req, prompt: resuming ? `${prompts.text(setup.prompts, note)}\n\n${req.prompt}` : req.prompt,
     })
-    if (opts.apiKey) usage.addApiSpend(result.costUsd)
-    else usage.succeeded(r.agent)
     if (steering.delete(runId)) {
       // A message arrived just as the agent finished: it continues with the message instead of moving on.
       patchRun(runId, { status: 'queued', tokens: r.tokens + result.tokens, cost_usd: r.cost_usd + result.costUsd, session_id: result.sessionId })
-      resumeNotes.set(runId, STEERED)
+      resumeNotes.set(runId, 'resume-message')
       enqueue(runId)
       return
     }
@@ -780,7 +851,7 @@ async function execute(runId: number, cfg: FactoryConfig, opts: { apiKey?: boole
     if (steering.delete(runId)) {
       // Stopped by a message: resume the same session with the message as feedback.
       patchRun(runId, { status: 'queued' })
-      resumeNotes.set(runId, STEERED)
+      resumeNotes.set(runId, 'resume-message')
       enqueue(runId)
       return
     }
@@ -791,25 +862,38 @@ async function execute(runId: number, cfg: FactoryConfig, opts: { apiKey?: boole
   }
 }
 
-const CONTINUE = 'You were paused by a usage limit and are now resumed. Continue where you stopped; do not redo finished work. When done, give the final answer in the required format.'
-const STEERED = 'The human stopped you to send a message; it is the last item under "Feedback to address" below and it takes priority. Continue from where you stopped with it in mind; do not redo finished work. When done, give the final answer in the required format.'
-const CHANGES = 'The human looked at your work and wants changes (see "Feedback to address" below). The worktree still has your previous work, committed. Make the changes there. When done, give the final answer in the required format.'
+/** Send one request to the run's agent, and keep exactly what was sent. */
+async function callAgent<T>(r: RunRow, cfg: FactoryConfig, opts: { apiKey?: boolean }, signal: AbortSignal, req: AgentRequest): Promise<AgentResult<T>> {
+  const modelName = modelFor(cfg, r.stage, r.agent)
+  db.run('INSERT INTO run_prompts (run_id, at, agent, model, system, prompt, answer, resumed) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    r.id, db.now(), r.agent, modelOf(r.agent, { ...req, modelName }), req.system ?? '', req.prompt, JSON.stringify(req.schema, null, 2) ?? '', r.session_id ? 1 : 0)
+  const result = await providers[r.agent].run<T>({
+    ...req, modelName, signal, persist: true, resume: r.session_id ?? undefined,
+    apiKey: opts.apiKey ? env.anthropicApiKey : undefined,
+    onSession: (id) => db.run('UPDATE runs SET session_id = ? WHERE id = ?', id, r.id),
+    onLog: (kind, text) => log(r.id, kind, text),
+  })
+  if (opts.apiKey) usage.addApiSpend(result.costUsd)
+  else usage.succeeded(r.agent)
+  return result
+}
 
-async function buildRequest(r: RunRow, t: TaskRow, repoPath: string, cfg: FactoryConfig): Promise<AgentRequest> {
+async function buildRequest(r: RunRow, t: TaskRow, repoPath: string, { cfg, prompts: set }: Setup): Promise<AgentRequest> {
   const feedback = peekFeedback(t.id)
   usedFeedback.set(r.id, feedback.length)
   for (const f of feedback) log(r.id, 'status', `Feedback for this run: ${f}`)
-  const fb = feedback.length ? `\n\nFeedback to address:\n${feedback.map((f) => `- ${f.replace(/\n/g, '\n  ')}`).join('\n')}` : ''
+  const fb = feedback.length ? `Feedback to address:\n${feedback.map((f) => `- ${f.replace(/\n/g, '\n  ')}`).join('\n')}` : ''
   if (r.stage === 'spec') {
     const prev = spec(t.id)
     const talk = prev ? specTalk(t.id, draftRow(t.id)?.at ?? '') : ''
     return {
       cwd: repoPath, tools: 'read', schema: SPEC_SCHEMA,
-      system: SPEC_SYSTEM,
-      prompt: `Task: ${t.title}\n${t.body ? `\nDetails:\n${t.body}\n` : ''}${prev ? `\n${SPEC_CHANGE_PROMPT}\n\n${draftText(prev, draftRow(t.id)?.page ?? undefined)}\n` : ''}${talk ? `\nWhat the human and an agent said about this draft (context):\n${talk}\n` : ''}${fb}
-
-${SPEC_PROMPT}
-${SPEC_PAGE_PROMPT[cfg.spec.format]}`,
+      ...prompts.fill(set, 'spec', {
+        task: taskText(t), feedback: fb,
+        draft: prev ? prompts.text(set, 'spec-change', { draft: draftText(prev, draftRow(t.id)?.page ?? undefined) }) : '',
+        talk: talk ? `What the human and an agent said about this draft (context):\n${talk}` : '',
+        page_rules: prompts.text(set, `spec-page-${cfg.spec.format}`),
+      }),
     }
   }
   // implement: one worktree per task (SPEC §4)
@@ -818,14 +902,11 @@ ${SPEC_PAGE_PROMPT[cfg.spec.format]}`,
   const wt = await ensureWorktree(t, repoPath, cfg)
   return {
     cwd: wt, tools: 'edit', schema: IMPLEMENT_SCHEMA,
-    system: 'You implement an approved spec in a git worktree on its own branch. Stay inside the worktree. Do not commit, push or switch branches: Factory commits your changes. Never change paths the spec lists as locked by the human; Factory reverts such changes. If something blocks you that only the human can decide, stop and ask one clear question. Before your final answer, stop anything you started in the background (test runs, dev servers, wait loops).',
-    prompt: `${specText(t.id) ?? `Task: ${t.title}\n${t.body}`}${page ? `\n\nThe page that explained this spec to the human. Follow its design; where it differs from the spec above, the spec wins:\n<page>\n${pageForBuild(page)}\n</page>` : ''}${fb}
-
-Implement it. Run the project's tests if there are any.${cfg.verify.commands.length ? ` Factory will run these checks afterwards: ${cfg.verify.commands.join('; ')}.` : ''}
-Final answer:
-- status: "done", or "question" if you need the human to decide something (then put it in question).
-- summary: 1-3 sentences on what you changed.
-- labels: for every function, method or class you added or changed: file, symbol (name as defined), word (ONE lowercase word for what it does, e.g. pays, validates, retries), sentence (one plain sentence, max 20 words).`,
+    ...prompts.fill(set, 'implement', {
+      spec: specText(t.id) ?? taskText(t), feedback: fb,
+      page: page ? `The page that explained this spec to the human. Follow its design; where it differs from the spec above, the spec wins:\n<page>\n${pageForBuild(page)}\n</page>` : '',
+      checks: cfg.verify.commands.length ? `Factory will run these checks afterwards: ${cfg.verify.commands.join('; ')}.` : '',
+    }),
   }
 }
 
@@ -897,24 +978,19 @@ async function afterImplement(id: number, runId: number, data: any, text: string
   if (data?.summary) log(runId, 'text', String(data.summary))
 
   // "Don't touch": changes to locked paths are reverted and the agent is told to do without them.
-  const locks = lockedPaths(id)
-  if (locks.length) {
-    const hits = (await git.worktreeChanges(t.worktree!, t.base)).map((c) => c.path).filter((p) => isLocked(p, locks))
-    if (hits.length) {
-      await git.restorePaths(t.worktree!, t.base, hits)
-      log(runId, 'locked', hits.join('\n'))
-      const cfg = await repos.config(repo.path)
-      const attempts = t.attempts + 1
-      if (attempts > cfg.limits.max_retries) {
-        setState(id, 'failed', { attempts, error: `The agent kept changing locked paths (${hits.join(', ')}). Unlock them on the spec, or retry with a hint.` })
-        notify('Task failed', `#${id} ${t.title}: kept changing locked paths`, id)
-        return
-      }
-      addFeedback(id, `You changed paths the human locked ("Don't touch"): ${hits.join(', ')}. Factory reverted those changes. Do the task without changing them. If that is impossible, stop and ask the human (status "question").`)
-      patchTask(id, { attempts })
-      await startRun(id, 'implement', { resume: runRow(runId).session_id ?? undefined, note: CHANGES })
+  const hits = await revertLocked(runId, t)
+  if (hits.length) {
+    const cfg = await repos.config(repo.path)
+    const attempts = t.attempts + 1
+    if (attempts > cfg.limits.max_retries) {
+      setState(id, 'failed', { attempts, error: `The agent kept changing locked paths (${hits.join(', ')}). Unlock them on the spec, or retry with a hint.` })
+      notify('Task failed', `#${id} ${t.title}: kept changing locked paths`, id)
       return
     }
+    addFeedback(id, `You changed paths the human locked ("Don't touch"): ${hits.join(', ')}. Factory reverted those changes. Do the task without changing them. If that is impossible, stop and ask the human (status "question").`)
+    patchTask(id, { attempts })
+    await startRun(id, 'implement', { resume: runRow(runId).session_id ?? undefined, note: 'resume-changes' })
+    return
   }
 
   const sha = await git.commitAll(t.worktree!, `${t.title}\n\n${data?.summary ?? text.slice(0, 500)}\n\nFactory task #${id}`)
@@ -922,8 +998,97 @@ async function afterImplement(id: number, runId: number, data: any, text: string
   const head = await git.resolveSha(t.worktree!, 'HEAD')
   if (head === (await git.resolveSha(repo.path, t.base))) throw new Error('the agent finished without changing any files')
   if (Array.isArray(data?.labels)) await review.storeAgentLabels(repo.path, head, data.labels.filter((l: any) => l && typeof l.file === 'string'))
+  await advance(id, (await setupOf(id)).cfg, 'implement')
+}
+
+/** Undo changes to the paths the human locked. Returns those paths. */
+async function revertLocked(runId: number, t: TaskRow): Promise<string[]> {
+  const locks = lockedPaths(t.id)
+  if (!locks.length) return []
+  const hits = (await git.worktreeChanges(t.worktree!, t.base)).map((c) => c.path).filter((p) => isLocked(p, locks))
+  if (hits.length) {
+    await git.restorePaths(t.worktree!, t.base, hits)
+    log(runId, 'locked', hits.join('\n'))
+  }
+  return hits
+}
+
+/** Start what comes after a finished stage; after the last one the human reviews. */
+async function advance(id: number, cfg: FactoryConfig, done: RunStage) {
+  const order = afterCode(cfg)
+  const next = done === 'implement' ? order[0] : order[order.indexOf(done) + 1]
+  if (!next) return toReview(id, cfg)
   setState(id, 'verifying')
-  await startRun(id, 'verify')
+  await startRun(id, next)
+}
+
+/** A check or a step found something to fix: the code goes back to the agent, up to max_retries times. */
+async function sendBack(id: number, cfg: FactoryConfig, what: string, why: string) {
+  const t = taskRow(id)
+  const attempts = t.attempts + 1
+  if (attempts > cfg.limits.max_retries) {
+    setState(id, 'failed', { attempts, error: `${what} failed ${attempts} times. ${why.split('\n')[0]}` })
+    notify('Task failed', `#${id} ${t.title}: ${what.toLowerCase()} kept failing`, id)
+    return
+  }
+  addFeedback(id, why)
+  setState(id, 'implementing', { attempts })
+  // A fresh implement run with the failure as feedback; the worktree keeps the previous attempt's commits.
+  await startRun(id, 'implement')
+}
+
+interface Verdict { pass: boolean; summary: string; issues: { file: string; line?: number; severity: 'blocker' | 'minor'; text: string }[] }
+
+/** Validate at the boundary: what a reviewing agent answered. */
+function verdict(d: any, who: string): Verdict {
+  if (!d || typeof d.pass !== 'boolean') throw new Error(`${who} returned an invalid answer`)
+  return { pass: d.pass, summary: String(d.summary ?? ''), issues: (Array.isArray(d.issues) ? d.issues : []).filter((i: any) => i && i.text) }
+}
+const issueText = (i: Verdict['issues'][number]) => `${i.file}${i.line ? `:${i.line}` : ''}: ${i.text}`
+
+/** One of the repo's own steps: its command, or an agent with its instructions. */
+async function executeStep(runId: number, { cfg, prompts: set }: Setup, opts: { apiKey?: boolean }, signal: AbortSignal) {
+  const r = runRow(runId)
+  const t = taskRow(r.task_id)
+  const wt = t.worktree!
+  const step = stepOf(cfg, r.stage)
+  if (!step) throw new Error(`factory.yaml has no step ${stepName(r.stage)}`)
+  let found: Verdict
+  if (step.command) {
+    log(runId, 'tool', `$ ${step.command}`)
+    const res = await sh(step.command, wt, signal)
+    if (signal.aborted) throw new Error('cancelled')
+    log(runId, res.ok ? 'text' : 'error', `${res.ok ? 'passed' : `failed (exit ${res.exitCode})`}: ${step.command}`)
+    found = { pass: res.ok, summary: res.ok ? '' : `\`${step.command}\` failed (exit ${res.exitCode}).${res.output.trim() ? ` Output:\n${res.output.trim().slice(-3000)}` : ''}`, issues: [] }
+  } else {
+    const diff = await git.unifiedDiff(wt, t.base, 'HEAD')
+    const res = await callAgent(r, cfg, opts, signal, {
+      cwd: wt, tools: step.tools, schema: REVIEW_SCHEMA,
+      ...prompts.fill(set, 'step', {
+        name: step.name, instructions: set.steps[step.name] ?? '', spec: specText(t.id) ?? taskText(t), diff: diff.slice(0, 120_000),
+        may_edit: step.tools === 'edit' ? 'You may change files; Factory commits them.' : 'Only read: do not change files.',
+      }),
+    })
+    if (signal.aborted) throw new Error('cancelled')
+    patchRun(runId, { tokens: r.tokens + res.tokens, cost_usd: r.cost_usd + res.costUsd, session_id: res.sessionId })
+    found = verdict(res.data, `the step ${step.name}`)
+    log(runId, 'text', [`${found.pass ? '✓' : '✗'} ${found.summary}`, ...found.issues.map((i) => `- ${issueText(i)}`)].join('\n'))
+  }
+  if (step.tools === 'edit') {
+    await revertLocked(runId, t)
+    const sha = await git.commitAll(wt, `${step.name}: ${t.title}\n\nFactory task #${t.id}`)
+    if (sha) log(runId, 'status', `Committed ${sha.slice(0, 10)}`)
+  } else {
+    // Everything was committed before the step: what is left over now is not part of the change.
+    await git.git(wt, ['reset', '-q', '--hard'])
+    await git.git(wt, ['clean', '-fdq'])
+  }
+  patchRun(runId, { status: 'done', finished_at: db.now() })
+  if (found.pass) return advance(t.id, cfg, r.stage)
+  const why = `The step "${step.name}" found something: ${found.summary}${found.issues.map((i) => `\n- ${issueText(i)}`).join('')}`
+  if (step.on_fail === 'implement') return sendBack(t.id, cfg, `Step ${step.name}`, why)
+  setState(t.id, 'blocked', { question: why, blocked_step: r.stage })
+  notify('A step needs you', `#${t.id} ${t.title}: ${step.name}`, t.id)
 }
 
 /**
@@ -965,7 +1130,7 @@ export function sh(cmd: string, cwd: string, signal: AbortSignal): Promise<Verif
   })
 }
 
-async function executeVerify(runId: number, cfg: FactoryConfig, signal: AbortSignal) {
+async function executeVerify(runId: number, { cfg, prompts: set }: Setup, signal: AbortSignal) {
   const r = runRow(runId)
   const t = taskRow(r.task_id)
   const wt = t.worktree!
@@ -979,28 +1144,19 @@ async function executeVerify(runId: number, cfg: FactoryConfig, signal: AbortSig
     if (!res.ok) break
   }
   let ai: VerifyReport['ai']
-  if (commands.every((c) => c.ok)) {
+  const skipAi = cfg.skip.includes('ai_review')
+  if (!skipAi && commands.every((c) => c.ok)) {
     const diff = await git.unifiedDiff(wt, t.base, 'HEAD')
-    const res = await providers[r.agent].run<{ pass: boolean; summary: string; issues: any[] }>({
-      cwd: wt, tools: 'read', schema: REVIEW_SCHEMA, signal, persist: true, resume: r.session_id ?? undefined,
-      onSession: (id) => db.run('UPDATE runs SET session_id = ? WHERE id = ?', id, runId),
-      onLog: (kind, text) => log(runId, kind, text),
-      system: 'You review a change written by another AI agent, as a second opinion. Read the code. Never edit files.',
-      prompt: `${specText(t.id) ?? `Task: ${t.title}`}
-
-Review this diff against the spec. pass = true unless there is a blocker: a bug, a missing acceptance criterion, a security problem, or data loss. Minor issues don't fail the review. Keep issue texts short.
-
-Diff:
-${diff.slice(0, 120_000)}`,
+    // Never on the API key: this call always runs on the plan.
+    const res = await callAgent(r, cfg, {}, signal, {
+      cwd: wt, tools: 'read', schema: REVIEW_SCHEMA,
+      ...prompts.fill(set, 'ai-review', { spec: specText(t.id) ?? taskText(t), diff: diff.slice(0, 120_000) }),
     })
     if (signal.aborted) throw new Error('cancelled')
-    usage.succeeded(r.agent)
-    const d = res.data
-    if (!d || typeof d.pass !== 'boolean') throw new Error('review agent returned an invalid review')
-    ai = { provider: r.agent, pass: d.pass, summary: String(d.summary ?? ''), issues: (d.issues ?? []).filter((i: any) => i && i.text) }
+    ai = { provider: r.agent, ...verdict(res.data, 'the review agent') }
     patchRun(runId, { tokens: r.tokens + res.tokens, cost_usd: r.cost_usd + res.costUsd, session_id: res.sessionId })
   }
-  const report: VerifyReport = { at: db.now(), commands, ai, ok: commands.every((c) => c.ok) && (ai?.pass ?? false) }
+  const report: VerifyReport = { at: db.now(), commands, ai, ok: commands.every((c) => c.ok) && (skipAi || (ai?.pass ?? false)) }
   db.run('INSERT OR REPLACE INTO verify_reports (task_id, report) VALUES (?, ?)', t.id, JSON.stringify(report))
   patchRun(runId, { status: 'done', finished_at: db.now() })
 
@@ -1008,19 +1164,15 @@ ${diff.slice(0, 120_000)}`,
     const failed = commands.find((c) => !c.ok)
     const why = failed
       ? `Check failed: \`${failed.command}\` (exit ${failed.exitCode}). Output:\n${failed.output.slice(-3000)}`
-      : `AI review found blockers: ${ai!.summary}\n${ai!.issues.filter((i) => i.severity === 'blocker').map((i) => `${i.file}${i.line ? `:${i.line}` : ''}: ${i.text}`).join('\n')}`
-    const attempts = t.attempts + 1
-    if (attempts > cfg.limits.max_retries) {
-      setState(t.id, 'failed', { attempts, error: `Verify failed ${attempts} times. ${why.split('\n')[0]}` })
-      notify('Task failed', `#${t.id} ${t.title}: verify kept failing`, t.id)
-      return
-    }
-    addFeedback(t.id, why)
-    setState(t.id, 'implementing', { attempts })
-    // A fresh implement run with the failure as feedback; the worktree keeps the previous attempt's commits.
-    await startRun(t.id, 'implement')
-    return
+      : `AI review found blockers: ${ai!.summary}\n${ai!.issues.filter((i) => i.severity === 'blocker').map(issueText).join('\n')}`
+    return sendBack(t.id, cfg, 'Verify', why)
   }
+  await advance(t.id, cfg, 'verify')
+}
+
+/** The code is ready: open its review, or the pull request if nobody has to look. */
+async function toReview(id: number, cfg: FactoryConfig) {
+  const t = taskRow(id)
   const repo = repos.byId(t.repo_id)
   const rv = await review.openReview({ repo: repo.path, base: t.base, head: t.branch!, taskId: t.id })
   // Classes the human picked on the spec win in the review too.
@@ -1057,7 +1209,7 @@ async function onLimit(runId: number, e: LimitError, cfg: FactoryConfig, opts: {
     const other: ProviderName = r.agent === 'claude' ? 'codex' : 'claude'
     if (!usage.pausedUntil(other) && (await providers[other].available())) {
       patchRun(runId, { status: 'cancelled', finished_at: db.now(), error: `switched to ${other} at the plan limit` })
-      if (r.stage !== 'verify') addFeedback(t.id, `Another agent started this stage and stopped at a usage limit. Check the worktree (git status, git diff) and continue from there.`)
+      if (r.stage === 'spec' || r.stage === 'implement') addFeedback(t.id, `Another agent started this stage and stopped at a usage limit. Check the worktree (git status, git diff) and continue from there.`)
       log(runId, 'status', `Switching to ${other}`)
       await startRun(t.id, r.stage, { agent: other })
       return
@@ -1072,7 +1224,7 @@ async function onLimit(runId: number, e: LimitError, cfg: FactoryConfig, opts: {
   }
   patchRun(runId, { status: 'waiting_limit', resume_at: until })
   patchTask(t.id, { limit_until: until })
-  notify('Paused for plan limit', `#${t.id} ${t.title}: ${r.stage} paused until ${new Date(until).toLocaleString()}`, t.id)
+  notify('Paused for plan limit', `#${t.id} ${t.title}: ${stepName(r.stage)} paused until ${new Date(until).toLocaleString()}`, t.id)
   scheduleResume(runId, until)
 }
 
@@ -1087,7 +1239,7 @@ function scheduleResume(runId: number, at: number) {
     if (!r || r.status !== 'waiting_limit') return
     if (Date.now() < at) return scheduleResume(runId, at)
     const t = taskRow(r.task_id)
-    notify('Resumed', `#${t.id} ${t.title}: ${r.stage} continues on ${r.agent}`, t.id)
+    notify('Resumed', `#${t.id} ${t.title}: ${stepName(r.stage)} continues on ${r.agent}`, t.id)
     patchRun(runId, { status: 'queued' })
     enqueue(runId)
   }, wait))
@@ -1112,7 +1264,7 @@ async function onError(runId: number, e: Error, cfg: FactoryConfig) {
     return
   }
   patchRun(runId, { status: 'failed', attempt, error: e.message, finished_at: db.now() })
-  setState(t.id, 'failed', { error: `${r.stage} failed: ${e.message}` })
+  setState(t.id, 'failed', { error: `${stepName(r.stage)} failed: ${e.message}` })
   notify('Task failed', `#${t.id} ${t.title}: ${e.message}`, t.id)
 }
 

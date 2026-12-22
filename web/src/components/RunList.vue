@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import RunLog from './RunLog.vue'
-import { ago, clock } from '@/lib/format'
-import type { Run, RunEvent, RunStage, RunStatus } from '@shared/types'
+import { ago, clock, stageLabel } from '@/lib/format'
+import type { Run, RunEvent, RunStatus } from '@shared/types'
 
 defineProps<{
   runs: Run[]
@@ -11,7 +11,6 @@ defineProps<{
 }>()
 defineEmits<{ toggle: [runId: number] }>()
 
-const STAGE: Record<RunStage, string> = { spec: 'Spec', implement: 'Build', verify: 'Verify' }
 const STATUS: Record<Exclude<RunStatus, 'waiting_limit'>, string> = {
   queued: 'Queued',
   running: 'Running',
@@ -40,8 +39,8 @@ function statusText(r: Run): string {
           @click="$emit('toggle', r.id)"
         >
           <span class="run-list-caret" aria-hidden="true">{{ open.has(r.id) ? '▾' : '▸' }}</span>
-          <span class="run-list-stage">{{ STAGE[r.stage] }}</span>
-          <span class="run-list-agent">{{ r.agent }}</span>
+          <span class="run-list-stage">{{ stageLabel(r.stage) }}</span>
+          <span class="run-list-agent">{{ r.noAgent ? 'factory' : r.agent }}</span>
           <span class="run-list-status" :class="`run-list-status--${r.status}`">{{ statusText(r) }}</span>
           <span v-if="r.attempt > 0" class="run-list-meta">attempt {{ r.attempt }}</span>
           <span class="run-list-meta">{{ r.tokens.toLocaleString() }} tokens</span>

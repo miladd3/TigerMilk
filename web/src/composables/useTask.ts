@@ -14,7 +14,7 @@ export interface StageItem {
   needsYou: boolean
 }
 
-export type TaskAction = 'start' | 'spec' | 'answer' | 'retry' | 'merge' | 'delete' | 'message' | 'unlock' | 'follow-up'
+export type TaskAction = 'start' | 'spec' | 'answer' | 'retry' | 'merge' | 'delete' | 'message' | 'unlock' | 'follow-up' | 'pass-step'
 
 /** The editable part of a spec (what the human sends back on the spec gate). */
 export type SpecDraft = Omit<TaskSpec, 'updatedAt'>
@@ -39,14 +39,15 @@ const STATE_STAGE: Record<Exclude<TaskState, 'failed'>, number> = {
   ready_to_merge: 4,
   done: 5,
 }
-const RUN_STAGE_INDEX: Record<RunStage, number> = { spec: 0, implement: 1, verify: 2 }
+/** The repo's own steps run with the checks. */
+const runStageIndex = (s: RunStage) => (s === 'spec' ? 0 : s === 'implement' ? 1 : 2)
 
 export function stagesFor(task: TaskDetail): StageItem[] {
   const state = task.state
   const failed = state === 'failed'
   const at = state === 'failed'
-    ? (task.runs[0] ? RUN_STAGE_INDEX[task.runs[0].stage] : 1)
-    : STATE_STAGE[state]
+    ? (task.runs[0] ? runStageIndex(task.runs[0].stage) : 1)
+    : task.blockedStep ? 2 : STATE_STAGE[state]
   const needsYou = NEEDS_YOU.includes(task.state) && !failed
   return STAGES.map((s, i) => ({
     ...s,
@@ -122,6 +123,8 @@ export function useTask(id: () => number) {
   const requestSpecChanges = (comment: string) =>
     act('spec', () => postJson(`${base()}/spec`, { decision: 'changes_requested', comment }))
   const answer = (text: string) => act('answer', () => postJson(`${base()}/answer`, { answer: text }))
+  /** Let the task go on past a step of the repo's own that stopped it. */
+  const passStep = () => act('pass-step', () => postJson(`${base()}/pass-step`))
   const retry = () => act('retry', () => postJson(`${base()}/retry`))
   const remove = () => act('delete', () => deleteJson(base()))
 
@@ -244,7 +247,7 @@ export function useTask(id: () => number) {
   return {
     task, loadError, loading, stages,
     busy, actionError, mergeByHand,
-    load, start, approveSpec, requestSpecChanges, answer, retry, merge, remove, send, unlock, pickDraft, followUp,
+    load, start, approveSpec, requestSpecChanges, answer, passStep, retry, merge, remove, send, unlock, pickDraft, followUp,
     logs, logErrors, openRuns, toggleRun,
     notes, activity, changes,
   }

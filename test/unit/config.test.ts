@@ -84,3 +84,38 @@ test('spec.format: html by default, md when set, saving keeps files that never m
   assert.doesNotMatch(applyConfig(old, parseConfig(old).config), /format/)
   assert.match(applyConfig(old, md.config), /spec:\n {2}format: md/)
 })
+
+test('agents: the long form names a model, and saving the form keeps it', () => {
+  const text = 'agents:\n  default: claude\n  spec: { use: claude, model: opus } # best\n  fast_model: haiku\nsteps:\n  - name: audit\n    command: npm audit\n'
+  const { config, problems } = parseConfig(text)
+  assert.deepEqual(problems, [])
+  assert.equal(config.agents.spec, 'claude')
+  assert.deepEqual(config.models, { spec: 'opus', fast: 'haiku' })
+  assert.match(applyConfig(text, config), /spec: \{ use: claude, model: opus \} # best/)
+  assert.match(applyConfig(text, config), /command: npm audit/)
+  assert.match(applyConfig(text, { ...config, agents: { ...config.agents, spec: 'codex' } }), /spec: codex/)
+  assert.match(parseConfig('agents: { spec: { use: claude, model: "--x" } }').problems[0], /agents\.spec\.model/)
+  assert.match(parseConfig('agents: { spec: { use: claude, modle: x } }').problems[0], /unknown key modle/)
+})
+
+test('steps and skip: defaults and mistakes', () => {
+  const ok = parseConfig('steps:\n  - { name: look, prompt: .factory/steps/look.md }\nskip: [spec]\n')
+  assert.deepEqual(ok.problems, [])
+  assert.deepEqual(JSON.parse(JSON.stringify(ok.config.steps)), [{ name: 'look', after: 'implement', tools: 'read', on_fail: 'implement', prompt: '.factory/steps/look.md' }])
+  assert.deepEqual(ok.config.skip, ['spec'])
+  const bad = (step: string) => parseConfig(`steps:\n  - ${step}\n`).problems.join('\n')
+  assert.match(bad('{ name: a }'), /a prompt or a command/)
+  assert.match(bad('{ name: a, prompt: .factory/a.md, command: x }'), /a prompt or a command/)
+  assert.match(bad('{ name: a, prompt: ../a.md }'), /under \.factory/)
+  assert.match(bad('{ name: a, prompt: .factory/../../a.md }'), /under \.factory/)
+  assert.match(bad('{ name: a, command: x, after: verify, tools: edit }'), /can't change files/)
+  assert.match(bad('{ name: A b, command: x }'), /lowercase/)
+  assert.match(bad('{ name: a, command: x, onfail: ask_me }'), /unknown key onfail/)
+  assert.match(parseConfig('skip: [merge]').problems[0], /skip\[0\]/)
+})
+
+test('no rule can make the files that steer Factory boring', () => {
+  const { config } = parseConfig('importance:\n  - { path: "**", class: boring }\n')
+  for (const p of ['factory.yaml', '.factory/prompts/spec.md']) assert.equal(classify(p, config).class, 'important')
+  assert.equal(classify('docs/factory.yaml', config).class, 'boring')
+})

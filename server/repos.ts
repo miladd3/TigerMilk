@@ -3,6 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import * as db from './db.ts'
 import * as git from './git.ts'
+import * as prompts from './prompts.ts'
 import { DEFAULT_YAML, applyConfig, parseConfig, validate } from './config.ts'
 import type { ConfigDoc, FactoryConfig, Repo } from '../shared/types.ts'
 
@@ -82,7 +83,7 @@ export async function readConfig(repoPath: string): Promise<ConfigDoc> {
   const { config, problems } = parseConfig(text)
   let gitStatus = 'missing'
   if (source !== 'default') gitStatus = await git.pathStatus(repoPath, 'factory.yaml').catch(() => '')
-  return { text: text ?? DEFAULT_YAML, config, source, problems, gitStatus }
+  return { text: text ?? DEFAULT_YAML, config, source, problems: [...problems, ...prompts.read(repoPath, config.steps).problems], gitStatus }
 }
 
 export async function config(repoPath: string): Promise<FactoryConfig> {
@@ -113,8 +114,10 @@ export async function saveConfig(repoId: number, input: { text?: string; config?
 
 /** The FactoryConfig object in the shape validate() reads from YAML. */
 function toYamlShape(c: FactoryConfig): unknown {
+  const agent = (k: 'default' | 'spec' | 'implement' | 'review') => (c.models?.[k] ? { use: c.agents?.[k], model: c.models[k] } : c.agents?.[k])
   return {
     ...c,
+    agents: { default: agent('default'), spec: agent('spec'), implement: agent('implement'), review: agent('review'), fast_model: c.models?.fast },
     limits: { ...c.limits, reserve_for_review: `${c.limits?.reserve_for_review}%` },
     importance: [
       ...(c.importance?.rules ?? []),
