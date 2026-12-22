@@ -312,7 +312,7 @@ export interface SpecPage {
   format: SpecFormat
   /** md: the source. */
   text?: string
-  /** html: the address of the sealed page (server/htmlcard.ts). */
+  /** html: the address of the sealed page (server/shared/htmlcard.ts). */
   url?: string
   /** The human edited the goal or the checklist after the page was written. */
   stale: boolean

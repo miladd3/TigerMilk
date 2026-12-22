@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { tmp } from '../helpers.ts'
 
 process.env.FACTORY_DATA_DIR = tmp('factory-unit-')
-const { initCodeIntel, extractDefs, SymbolIndex } = await import('../../server/codeintel.ts')
+const { initCodeIntel, extractDefs, SymbolIndex } = await import('../../server/review/codeintel.ts')
 
 before(() => initCodeIntel())
 

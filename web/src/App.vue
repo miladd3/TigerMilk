@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import ToastStack from '@/components/ToastStack.vue'
+import ToastStack from '@/shared/ToastStack.vue'
 </script>
 
 <template>

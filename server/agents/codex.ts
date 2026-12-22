@@ -1,8 +1,8 @@
 // The official `codex app-server` (JSON-RPC over stdio, SPEC §8.1). Protocol: docs/notes/codex-app-server-protocol.md.
 // One app-server process per call. No tokens are read or stored: codex uses its own login.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { env } from '../env.ts'
-import { safeEnv } from '../childenv.ts'
+import { env } from '../shared/env.ts'
+import { safeEnv } from '../shared/childenv.ts'
 import { strictSchema } from './schema.ts'
 import { isLimitMessage, parseResetTime } from './limits.ts'
 import { LimitError, type AgentRequest, type AgentResult, type Provider, type UsageReporter } from './types.ts'
