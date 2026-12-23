@@ -20,6 +20,7 @@ On top of the pipeline, a task is a conversation (the home page is a prompt box,
 - **Preview**: with `preview.command` in `tigermilk.yaml`, TigerMilk runs the task's branch (and, to compare, the base branch) on a free `$PORT` and shows it in the page.
 - **Fix this** in the review: click a line number, or "Fix this…" on the card of a change, to save a change request. Open fixes go to the agent with Request changes and block Approve until then.
 - **Discussions**: talk freely to `claude` or `codex` about a repository, see HTML pages it draws as cards in the chat, and turn the talk into a pull request or a pipeline task (SPEC §6.5).
+- **Board**: every task in the stage it is in (Spec, Build, Review), the ones that wait for you first. Cards move by themselves; a question or a failure stays in the stage where it happened.
 - **What next?** on a merged task starts a follow-up task from what you type and the AI review's leftover notes.
 
 Every page works on a phone (FRONTEND.md §7).

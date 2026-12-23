@@ -502,6 +502,11 @@ export interface Task {
   updatedAt: string
 }
 
+/** A task in a list, with its newest run: where it is now, or where it stopped. */
+export interface TaskListItem extends Task {
+  run?: Pick<Run, 'stage' | 'status' | 'startedAt'>
+}
+
 export interface TaskDetail extends Task {
   repo: Repo
   spec?: TaskSpec

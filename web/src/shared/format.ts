@@ -43,6 +43,15 @@ export const STATE_LABEL: Record<TaskState, string> = {
 /** States where the task waits for the human. */
 export const NEEDS_YOU: TaskState[] = ['awaiting_spec_approval', 'blocked', 'awaiting_review', 'ready_to_merge', 'failed']
 
+/** What the human does next on a task that waits for them. */
+export const ACTION_LABEL: Partial<Record<TaskState, string>> = {
+  awaiting_spec_approval: 'Approve spec',
+  blocked: 'Answer',
+  awaiting_review: 'Review',
+  ready_to_merge: 'Merge',
+  failed: 'Failed',
+}
+
 /** A prompt typed on the home page → a task title (its first line, shortened) and the full text as details. */
 export function splitPrompt(text: string): { title: string; body: string } {
   const t = text.trim()

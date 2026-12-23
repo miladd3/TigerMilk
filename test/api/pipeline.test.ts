@@ -6,7 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { addOrigin, git, makeRepo, startServer, waitFor, type TestServer } from '../helpers.ts'
 import { startFakeGitHub } from '../fakes/fake-github.ts'
-import type { Review, Task, TaskDetail, ConfigDoc, RunEvent } from '../../shared/types.ts'
+import type { Review, Task, TaskDetail, TaskListItem, ConfigDoc, RunEvent } from '../../shared/types.ts'
 
 const servers: TestServer[] = []
 after(() => Promise.all(servers.map((s) => s.stop())))
@@ -190,6 +190,8 @@ test('agent question → blocked → human answers → implementing continues wi
   const t = await s.api<Task>('POST', '/api/tasks', { repoId, title: 'Ask me', start: true })
   const d = await until(s, t.id, 'blocked')
   assert.equal(d.question, 'Should refunds also be retried?')
+  const [listed] = await s.api<TaskListItem[]>('GET', '/api/tasks')
+  assert.equal(listed.run?.stage, 'implement', 'the list says in which stage the task stopped')
   assert.equal((await s.raw('POST', `/api/tasks/${t.id}/answer`, { answer: '' })).status, 400)
   await s.api('POST', `/api/tasks/${t.id}/answer`, { answer: 'No, only charges.' })
   await until(s, t.id, 'awaiting_review')

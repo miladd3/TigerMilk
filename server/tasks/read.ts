@@ -6,13 +6,17 @@ import * as repos from '../repos/repos.ts'
 import { classify } from '../repos/config.ts'
 import { spec, originalSpec, draftInfos, specPage, lockedPaths, isLocked } from './spec.ts'
 import { type TaskRow, type RunRow, toTask, toRun, taskRow } from './store.ts'
-import type { Approval, Decision, Gate, MessageEffect, RunEvent, SentPrompt, Task, TaskChange, TaskDetail, TaskState, VerifyReport } from '../../shared/types.ts'
+import type { Approval, Decision, Gate, MessageEffect, RunEvent, SentPrompt, TaskChange, TaskDetail, TaskListItem, TaskState, VerifyReport } from '../../shared/types.ts'
 
-export function list(repoId?: number): Task[] {
+export function list(repoId?: number): TaskListItem[] {
   const rows = repoId
     ? db.all<TaskRow>('SELECT * FROM tasks WHERE repo_id = ? ORDER BY updated_at DESC', repoId)
     : db.all<TaskRow>('SELECT * FROM tasks ORDER BY updated_at DESC')
-  return rows.map(toTask)
+  const runs = new Map(db.all<RunRow>('SELECT * FROM runs WHERE id IN (SELECT MAX(id) FROM runs GROUP BY task_id)').map((r) => [r.task_id, r]))
+  return rows.map((row) => {
+    const r = runs.get(row.id)
+    return { ...toTask(row), run: r && { stage: r.stage, status: r.status, startedAt: r.started_at } }
+  })
 }
 
 export async function detail(id: number): Promise<TaskDetail> {

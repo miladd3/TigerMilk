@@ -1,19 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { STATE_LABEL, clock } from '@/shared/format'
+import { ACTION_LABEL, STATE_LABEL, clock } from '@/shared/format'
 import type { Task } from '@shared/types'
 
 /** One task in a list on the home page: what it is, where it is, and what it waits for. */
 const props = defineProps<{ task: Task; repoName?: string; working?: boolean }>()
 
-const ACTION: Partial<Record<Task['state'], string>> = {
-  awaiting_spec_approval: 'Approve spec',
-  blocked: 'Answer',
-  awaiting_review: 'Review',
-  ready_to_merge: 'Merge',
-  failed: 'Failed',
-}
-const action = computed(() => ACTION[props.task.state])
+const action = computed(() => ACTION_LABEL[props.task.state])
 </script>
 
 <template>
