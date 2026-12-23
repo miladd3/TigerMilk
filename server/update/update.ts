@@ -9,7 +9,8 @@ import { HttpError } from '../repos/repos.ts'
 import type { NewVersion, UpdateState } from '../../shared/types.ts'
 
 const REPO = 'miladd3/factory'
-const CHECK_EVERY_MS = 10 * 60_000
+/** GitHub allows 60 questions an hour without a token. */
+const CHECK_EVERY_MS = 3 * 60_000
 /** The commit being installed on the first line, then what install.sh printed. Read again after the restart. */
 const LOG = join(env.dataDir, 'update.log')
 const SCRIPT = join(env.dataDir, 'update.sh')
