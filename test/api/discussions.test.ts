@@ -365,6 +365,28 @@ test('open a pull request: checks, review, changes, update, merge', async () => 
   d = await get(s, id)
   assert.equal(d.pr!.state, 'merged')
   assert.match(git(bare, 'log', 'main', '--format=%s'), /^Retry failed charges \(#1\)\n/)
+
+  // The agent hears of it with the next message, and only once.
+  await say(s, id, 'Is it on main?')
+  await idle(s, id, 4)
+  assert.equal(talk(s).at(-1).prompt.trim(), 'What happened since your last reply:\n- Updated PR #1\n- Merged PR #1\n\nIs it on main?')
+  await say(s, id, 'Thanks')
+  await idle(s, id, 5)
+  assert.equal(talk(s).at(-1).prompt.trim(), 'Thanks')
+})
+
+test('the agent knows about a merge on GitHub a moment ago', async () => {
+  const { s, repoId, env } = await setup({ github: true })
+  const { id } = await start(s, repoId, 'fix it')
+  await idle(s, id)
+  await s.api('POST', `/api/discussions/${id}/pr`, { title: 'Try' })
+  await until(s, id, (x) => x.checks?.status === 'passed')
+  const res = await fetch(`${env.TIGERMILK_GITHUB_API}/repos/me/shop/pulls/1/merge`, { method: 'PUT', headers: { authorization: 'Bearer tok' }, body: '{"merge_method":"merge"}' })
+  assert.equal(res.status, 200)
+  await say(s, id, 'Is it on main?')
+  const d = await idle(s, id, 2)
+  assert.equal(d.pr!.state, 'merged')
+  assert.match(talk(s).at(-1).prompt, /- Opened PR #1\n- Merged PR #1\n\nIs it on main\?/)
 })
 
 test('failed checks block the merge', async () => {
