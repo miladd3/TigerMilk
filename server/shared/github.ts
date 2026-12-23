@@ -1,8 +1,6 @@
 // Git host behind one interface (SPEC §10). The REST client talks to api.github.com, or to the
-// local fake used by tests (TIGERMILK_GITHUB_API). The token comes from GITHUB_TOKEN or the welcome page and is only sent
-// in request headers.
-import { env } from './env.ts'
-import { HttpError } from '../repos/repos.ts'
+// local fake used by tests (TIGERMILK_GITHUB_API).
+import { request, withEach, withToken } from './github-accounts.ts'
 import type { GithubRepo, MergeMethod } from '../../shared/types.ts'
 
 export interface PullInfo {
@@ -23,10 +21,8 @@ export interface GitHost {
   createPull(slug: string, input: { title: string; body: string; head: string; base: string }): Promise<PullInfo>
   mergePull(slug: string, number: number, method: MergeMethod): Promise<void>
   getRepo(slug: string): Promise<{ slug: string; cloneUrl: string; defaultBranch: string }>
-  /** Repositories the token can reach, most recently pushed first. */
+  /** Repositories the accounts can reach, most recently pushed first. */
   listRepos(): Promise<GithubRepo[]>
-  /** Throws when GitHub refuses the token. */
-  checkToken(token: string): Promise<void>
 }
 
 function toPull(p: any): PullInfo {
@@ -37,54 +33,31 @@ function toPull(p: any): PullInfo {
   }
 }
 
-export function restHost(api = env.github.api, currentToken = () => env.github.token): GitHost {
-  async function call(method: string, path: string, body?: unknown, token = currentToken()) {
-    const res = await fetch(`${api}${path}`, {
-      method,
-      headers: {
-        accept: 'application/vnd.github+json',
-        'x-github-api-version': '2022-11-28',
-        'user-agent': 'tigermilk',
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
-        ...(body ? { 'content-type': 'application/json' } : {}),
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    })
-    const text = await res.text()
-    const data = text ? JSON.parse(text) : null
-    if (!res.ok) {
-      const hint = res.status === 401 || res.status === 403 ? ' (check the GitHub token)' : ''
-      throw new HttpError(res.status === 404 ? 404 : 502, `GitHub ${method} ${path}: ${res.status} ${data?.message ?? text}${hint}`)
-    }
-    return data
-  }
-  return {
-    async getPull(slug, n) {
-      return toPull(await call('GET', `/repos/${slug}/pulls/${n}`))
-    },
-    async findOpenPull(slug, head) {
-      const owner = slug.split('/')[0]
-      const list = await call('GET', `/repos/${slug}/pulls?state=open&head=${encodeURIComponent(`${owner}:${head}`)}`)
-      return Array.isArray(list) && list[0] ? toPull(list[0]) : null
-    },
-    async createPull(slug, input) {
-      return toPull(await call('POST', `/repos/${slug}/pulls`, input))
-    },
-    async mergePull(slug, n, method) {
-      await call('PUT', `/repos/${slug}/pulls/${n}/merge`, { merge_method: method })
-    },
-    async getRepo(slug) {
-      const r = await call('GET', `/repos/${slug}`)
-      return { slug: r.full_name, cloneUrl: r.clone_url, defaultBranch: r.default_branch }
-    },
-    async listRepos() {
-      const list = await call('GET', '/user/repos?sort=pushed&per_page=100')
-      return (list as any[]).map((r) => ({ slug: r.full_name, private: !!r.private }))
-    },
-    async checkToken(token) {
-      await call('GET', '/user', undefined, token)
-    },
-  }
-}
+/** A request about one repository, with an account that may do it. */
+const call = (method: string, slug: string, path = '', body?: unknown) => withToken(slug, (token) => request(method, `/repos/${slug}${path}`, token, body))
 
-export const host: GitHost = restHost()
+export const host: GitHost = {
+  async getPull(slug, n) {
+    return toPull(await call('GET', slug, `/pulls/${n}`))
+  },
+  async findOpenPull(slug, head) {
+    const owner = slug.split('/')[0]
+    const list = await call('GET', slug, `/pulls?state=open&head=${encodeURIComponent(`${owner}:${head}`)}`)
+    return Array.isArray(list) && list[0] ? toPull(list[0]) : null
+  },
+  async createPull(slug, input) {
+    return toPull(await call('POST', slug, '/pulls', input))
+  },
+  async mergePull(slug, n, method) {
+    await call('PUT', slug, `/pulls/${n}/merge`, { merge_method: method })
+  },
+  async getRepo(slug) {
+    const r = await call('GET', slug)
+    return { slug: r.full_name, cloneUrl: r.clone_url, defaultBranch: r.default_branch }
+  },
+  async listRepos() {
+    const list = await withEach<any>((token) => request('GET', '/user/repos?sort=pushed&per_page=100', token))
+    const bySlug = new Map(list.sort((a, b) => String(b.pushed_at).localeCompare(String(a.pushed_at))).map((r) => [r.full_name, { slug: r.full_name, private: !!r.private }]))
+    return [...bySlug.values()]
+  },
+}

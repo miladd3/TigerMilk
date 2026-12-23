@@ -117,9 +117,17 @@ export interface Connections {
   claude: boolean
   /** The command to sign in with on the server, while Claude isn't. */
   claudeLogin?: string
-  github: boolean
-  /** The token comes from GITHUB_TOKEN, so it can't be changed in the UI. */
-  githubFromEnv: boolean
+  github: GithubAccount[]
+}
+
+/** A connected GitHub token, without the token itself. */
+export interface GithubAccount {
+  id: string
+  /** Missing when GitHub didn't say; `error` says why. */
+  login?: string
+  error?: string
+  /** It comes from GITHUB_TOKEN, so it can't be removed in the UI. */
+  fromEnv: boolean
 }
 
 export interface GithubRepo {
@@ -134,6 +142,8 @@ export interface Repo {
   name: string
   /** "owner/name" on the git host, or null for local-only repos. */
   github: string | null
+  /** The GitHub login to use for it, or null to pick the one that has access. */
+  githubLogin: string | null
   defaultBranch: string
 }
 

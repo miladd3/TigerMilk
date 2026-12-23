@@ -15,6 +15,7 @@ import { modelName } from '../repos/config.ts'
 import * as review from '../review/review.ts'
 import * as usage from '../agents/usage.ts'
 import { env } from '../shared/env.ts'
+import { connected } from '../shared/github-accounts.ts'
 import { alarms } from '../shared/alarms.ts'
 import { lock } from '../shared/lock.ts'
 import { checkPull, pushAndOpenPull } from '../shared/pull.ts'
@@ -95,7 +96,7 @@ export function list(): Discussion[] {
 function prProblem(repo: Repo, cfg: TigerMilkConfig): string | undefined {
   if (cfg.git.host !== 'github') return 'tigermilk.yaml says git.host is none, so there is nowhere to open a pull request.'
   if (!repo.github) return 'This repository is not on GitHub.'
-  if (!env.github.token) return 'Connect GitHub first (Settings).'
+  if (!connected()) return 'Connect GitHub first (Settings).'
 }
 
 /** Code that the pull request doesn't have yet. */

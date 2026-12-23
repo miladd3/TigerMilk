@@ -8,8 +8,8 @@ import { DEFAULT_YAML, parseConfig } from './config.ts'
 import { configFile } from './names.ts'
 import type { ConfigDoc, TigerMilkConfig, Repo } from '../../shared/types.ts'
 
-interface RepoRow { id: number; path: string; name: string; github: string | null; default_branch: string }
-const toRepo = (r: RepoRow): Repo => ({ id: r.id, path: r.path, name: r.name, github: r.github, defaultBranch: r.default_branch })
+interface RepoRow { id: number; path: string; name: string; github: string | null; github_login: string | null; default_branch: string }
+const toRepo = (r: RepoRow): Repo => ({ id: r.id, path: r.path, name: r.name, github: r.github, githubLogin: r.github_login, defaultBranch: r.default_branch })
 
 export class HttpError extends Error {
   status: number
@@ -57,13 +57,14 @@ export async function add(input: { path: string; github?: string | null }): Prom
   return byId(id)
 }
 
-export function update(id: number, patch: { github?: string | null; defaultBranch?: string }): Repo {
+export function update(id: number, patch: { github?: string | null; githubLogin?: string | null; defaultBranch?: string }): Repo {
   const r = byId(id)
   if (patch.github !== undefined) {
     const g = patch.github?.trim() || null
     if (g && !/^[\w.-]+\/[\w.-]+$/.test(g)) throw new HttpError(400, 'github must look like owner/name')
     db.run('UPDATE repos SET github = ? WHERE id = ?', g, r.id)
   }
+  if (patch.githubLogin !== undefined) db.run('UPDATE repos SET github_login = ? WHERE id = ?', patch.githubLogin?.trim() || null, r.id)
   if (patch.defaultBranch) db.run('UPDATE repos SET default_branch = ? WHERE id = ?', patch.defaultBranch, r.id)
   return byId(id)
 }

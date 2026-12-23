@@ -1,18 +1,19 @@
-// Connecting a fresh server from the browser: see if the claude CLI is signed in, save a GitHub token, clone repositories.
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+// Connecting a fresh server from the browser: see if the claude CLI is signed in, keep GitHub accounts, clone repositories.
+import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join, sep } from 'node:path'
 import * as git from '../shared/git.ts'
 import * as repos from '../repos/repos.ts'
 import { env } from '../shared/env.ts'
 import { host } from '../shared/github.ts'
+import * as accounts from '../shared/github-accounts.ts'
 import { providers } from '../agents/index.ts'
 import { HttpError } from '../repos/repos.ts'
 import type { Connections, GithubRepo, Repo } from '../../shared/types.ts'
 
 export async function status(): Promise<Connections> {
   const claude = await providers.claude.available(true)
-  return { claude, claudeLogin: claude ? undefined : claudeLogin(), github: !!env.github.token, githubFromEnv: env.github.fromEnv }
+  return { claude, claudeLogin: claude ? undefined : claudeLogin(), github: await accounts.list() }
 }
 
 /** How to sign in on the server, in Claude Code's own program. TigerMilk never takes part in it: Anthropic doesn't let
@@ -26,14 +27,13 @@ function claudeLogin(): string {
 
 // ---------------------------------------------------------------- GitHub
 
-/** Checked with GitHub first, then kept in a file only TigerMilk's user can read: not in the database or logs. */
-export async function saveGithub(token: unknown): Promise<Connections> {
-  if (env.github.fromEnv) throw new HttpError(409, 'The GitHub token comes from GITHUB_TOKEN; change it there.')
-  if (typeof token !== 'string' || !/^[\w-]{10,255}$/.test(token.trim())) throw new HttpError(400, 'That does not look like a GitHub token.')
-  await host.checkToken(token.trim())
-  rmSync(env.github.tokenFile, { force: true })
-  writeFileSync(env.github.tokenFile, token.trim(), { mode: 0o600 })
-  env.github.token = token.trim()
+export async function addGithub(token: unknown): Promise<Connections> {
+  await accounts.add(token)
+  return status()
+}
+
+export async function removeGithub(id: string): Promise<Connections> {
+  await accounts.remove(id)
   return status()
 }
 
@@ -58,7 +58,7 @@ async function cloneNow(slug: string): Promise<Repo> {
     mkdirSync(env.reposDir, { recursive: true })
     const part = `${dir}.part`
     rmSync(part, { recursive: true, force: true })
-    await git.clone(info.cloneUrl, part, env.github.token)
+    await accounts.withToken(info.slug, (token) => git.clone(info.cloneUrl, part, token))
     renameSync(part, dir)
   }
   const repo = await repos.add({ path: dir, github: info.slug })
@@ -69,7 +69,7 @@ async function cloneNow(slug: string): Promise<Repo> {
 export async function refresh(repo: Repo, base: string) {
   if (!repo.path.startsWith(env.reposDir + sep)) return
   try {
-    await git.fetchBranch(repo.path, base, env.github.token)
+    await accounts.withToken(repo.github ?? '', (token) => git.fetchBranch(repo.path, base, token))
     const current = (await git.git(repo.path, ['symbolic-ref', '--short', 'HEAD'])).trim()
     if (current === base) await git.git(repo.path, ['merge', '-q', '--ff-only', `origin/${base}`])
   } catch (e) {

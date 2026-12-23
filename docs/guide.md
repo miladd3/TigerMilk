@@ -73,7 +73,8 @@ To build from a checkout instead of downloading the image: `sh install.sh --buil
 - **More tools for your projects**: the image has Node, Python and a C compiler. For others, build an image `FROM tigermilk:local` and install with `TIGERMILK_IMAGE=your-image sh install.sh`.
 - **Your own compose changes** go in `/opt/tigermilk/compose.override.yaml`.
 - **Previews** don't work in Docker yet: their ports are not published.
-- **Agents run as the same user as TigerMilk** (in the container, or the native user), so treat what it can read (including the saved GitHub token) as readable by agents. Give the token only the repositories TigerMilk works on.
+- **Several GitHub accounts**: on the welcome page, **Add another account** takes one token per account, or per organization, because a fine-grained token covers one owner. TigerMilk uses the account that has access to the repository, and tries the next one when GitHub refuses. When more than one has access, choose which in the repository's settings; its pull requests are then opened in that name.
+- **Agents run as the same user as TigerMilk** (in the container, or the native user), so treat what it can read (including the saved GitHub tokens) as readable by agents. Give each token only the repositories TigerMilk works on.
 
 ## Configuration
 
@@ -131,7 +132,7 @@ Updates keep the file. In Docker, leave `PORT`, `HOST` and `TIGERMILK_DATA_DIR` 
 | `TIGERMILK_DATA_DIR` | `./data` | SQLite database and worktrees |
 | `TIGERMILK_MODEL_FAST` / `TIGERMILK_MODEL_SMART` | `haiku` / `sonnet` | claude models for the explanations on the review page and for everything else |
 | `TIGERMILK_MODEL_CODEX` | codex default | codex model |
-| `GITHUB_TOKEN` | none | Instead of connecting GitHub on the welcome page. For PR review, push and PR creation (fine-grained token: contents and pull requests read/write) |
+| `GITHUB_TOKEN` | none | A GitHub account that is always connected, next to those added on the welcome page. For PR review, push and PR creation (fine-grained token: contents and pull requests read/write) |
 | `TIGERMILK_MAX_DISCUSSIONS` | `2` | How many discussions can be answered at the same time, next to the task runs |
 | `TIGERMILK_MAX_INTERACTIVE` | `3` | The same for questions and explanations on the review page |
 | `TIGERMILK_SESSIONS` | on | `0` stops the review from reading the session logs of Claude Code, Codex and Copilot on this machine to find what was asked (reviews of tasks don't need them) |

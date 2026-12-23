@@ -5,6 +5,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { addOrigin, git, makeRepo, startServer, waitFor, writeFiles, type TestServer } from '../helpers.ts'
 import { startFakeGitHub } from '../fakes/fake-github.ts'
+import type { GithubAccount } from '../../shared/types.ts'
 
 const servers: TestServer[] = []
 after(() => Promise.all(servers.map((s) => s.stop())))
@@ -89,8 +90,8 @@ test('GitHub: the token is checked and kept private, and clones follow origin', 
   after(() => gh.close())
   const s = await server({ TIGERMILK_GITHUB_API: gh.url })
   assert.equal((await call(s, 'POST', '/api/connect/github', { token: 'github_pat_bad' })).status, 502)
-  assert.equal((await s.api('GET', '/api/connect')).github, false)
-  assert.equal((await s.api('POST', '/api/connect/github', { token: 'github_pat_good' })).github, true)
+  assert.deepEqual((await s.api('GET', '/api/connect')).github, [])
+  assert.deepEqual((await s.api('POST', '/api/connect/github', { token: 'github_pat_good' })).github.map((a: GithubAccount) => a.login), ['me'])
   assert.equal(statSync(join(s.dataDir, 'github-token')).mode & 0o777, 0o600)
   assert.ok(!readFileSync(join(s.dataDir, 'tigermilk.db')).includes('github_pat_good') && !s.output().includes('github_pat_good'))
 

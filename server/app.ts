@@ -135,7 +135,8 @@ route('POST', '/api/discussions/:id/task', (p, _, b) => discussions.makeTask(int
 
 // connecting a fresh server (welcome page)
 route('GET', '/api/connect', () => connect.status())
-route('POST', '/api/connect/github', (_, __, b) => connect.saveGithub(b.token))
+route('POST', '/api/connect/github', (_, __, b) => connect.addGithub(b.token))
+route('DELETE', '/api/connect/github/:id', (p) => connect.removeGithub(p.id))
 route('GET', '/api/connect/github/repos', () => connect.githubRepos())
 route('POST', '/api/repos/clone', (_, __, b) => connect.clone(b.slug))
 

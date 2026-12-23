@@ -7,9 +7,8 @@ for (const [k, v] of Object.entries(process.env)) if (k.startsWith('FACTORY_')) 
 
 const dataDir = resolve(process.env.TIGERMILK_DATA_DIR ?? 'data')
 const envToken = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || undefined
-/** The GitHub token saved from the welcome page. */
+/** The GitHub tokens saved from the welcome page, one per line. */
 const tokenFile = resolve(dataDir, 'github-token')
-const savedToken = () => (existsSync(tokenFile) ? readFileSync(tokenFile, 'utf8').trim() || undefined : undefined)
 
 export const env = {
   port: Number(process.env.PORT ?? 4317),
@@ -45,8 +44,8 @@ export const env = {
   windowTokens: Number(process.env.TIGERMILK_WINDOW_TOKENS ?? 0) || undefined,
   github: {
     api: (process.env.TIGERMILK_GITHUB_API ?? 'https://api.github.com').replace(/\/$/, ''),
-    token: envToken ?? savedToken(),
-    fromEnv: !!envToken,
+    envToken,
+    saved: existsSync(tokenFile) ? readFileSync(tokenFile, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean) : [],
     tokenFile,
   },
   /** Optional webhook for pause/resume notifications (ntfy-compatible POST). */
