@@ -36,10 +36,10 @@ npm run tigermilk          # builds the UI and serves http://127.0.0.1:4317
 Then on the home page, add a repository path (a local clone). For a quick look without your own repo:
 
 ```bash
-npm run demo             # creates data/demo/shop with branch tigermilk/retry-charges
+npm run demo             # serves an example review on http://127.0.0.1:4318 and prints its link
 ```
 
-and open **Review**, repository `data/demo/shop` (absolute path), branch `tigermilk/retry-charges`.
+The demo needs no agent and no account: its explanations and answers were written in advance (`scripts/demo-agent.ts`). It keeps everything in `data/demo` and starts fresh each time. To have your own agent review the same change, run `bash scripts/make-demo.sh`, start TigerMilk, and open **Review** with the repository `data/demo/shop` (absolute path) and the branch `tigermilk/retry-charges`.
 
 Development with hot reload: `npm run dev` (API on :4317, UI on :5173).
 

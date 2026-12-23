@@ -22,16 +22,21 @@ It reviews any local branch or GitHub pull request too, also ones TigerMilk had 
 
 ## Try it
 
-You need Node 24 or newer, git, and the [`claude`](https://code.claude.com/docs) command line tool, signed in. `codex` is optional.
+See an example review in a minute. You need Node 24 or newer and git, but no agent and no account:
 
 ```bash
 git clone https://github.com/miladd3/tigermilk && cd tigermilk
 npm install
-npm run demo        # makes a small shop project with a change to review
+npm run demo        # prints a link to open
+```
+
+The explanations in the demo were written in advance. For your own code you also need the [`claude`](https://code.claude.com/docs) command line tool, signed in. `codex` is optional.
+
+```bash
 npm run tigermilk   # opens on http://127.0.0.1:4317
 ```
 
-Open **Review**, choose the folder `data/demo/shop` and the branch `tigermilk/retry-charges`. To use your own code, add a folder on the home page.
+Then add a folder on the home page.
 
 ## Run it on your server
 
@@ -64,3 +69,7 @@ The agents are the official `claude` and `codex` programs, running on your machi
 - [Spec](SPEC.md): what it is and why it works this way
 
 TigerMilk is an independent project, not made or endorsed by Anthropic or OpenAI.
+
+## License
+
+[MIT](LICENSE)
