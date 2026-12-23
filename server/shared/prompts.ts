@@ -36,14 +36,13 @@ export const PROMPTS = {
   ask: { role: true, needs: ['question'], may: ['subject', 'about', 'intent', 'diff', 'file', 'symbol', 'where', 'code', 'callers', 'callees'] },
   // discussions
   discussion: { needs: [] },
-  'discussion-message': { needs: [] },
   'discussion-continue': { needs: [] },
   'discussion-pr': { needs: ['discussion'], may: ['files'] },
   'discussion-task': { needs: ['discussion'], may: ['files', 'base'] },
 } satisfies Record<string, Def>
 
 /** Prompts of earlier versions. A repo may still have its own copy: it does nothing, and it is no mistake. */
-const RETIRED = ['labels', 'flow']
+const RETIRED = ['labels', 'flow', 'discussion-message']
 
 export type PromptId = keyof typeof PROMPTS
 const isPrompt = (id: string): id is PromptId => Object.hasOwn(PROMPTS, id)

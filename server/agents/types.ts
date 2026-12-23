@@ -1,5 +1,5 @@
 // What the rest of the server knows about agents. Providers wrap the official CLIs (SPEC §8.1).
-import type { AgentModel, Helper, ProviderName } from '../../shared/types.ts'
+import type { AgentModel, Helper, ProviderName, Question } from '../../shared/types.ts'
 
 /** discuss = edit, plus the web. */
 export type ToolMode = 'none' | 'read' | 'edit' | 'discuss'
@@ -29,6 +29,12 @@ export interface AgentRequest {
   onHelper?: (id: string, news: Partial<Omit<Helper, 'steps'>> & { step?: string }) => void
   /** Called as soon as the session id is known, so a crash mid-run can still resume it. */
   onSession?: (id: string) => void
+}
+
+/** A message in a talk, where the agent stays open. */
+export interface LiveRequest extends AgentRequest {
+  /** The agent asks the human to choose. The choice comes as the next message. */
+  onAsk?: (questions: Question[]) => void
 }
 
 export interface AgentResult<T = unknown> {

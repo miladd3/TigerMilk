@@ -79,6 +79,23 @@ test('helpers show what they do', async ({ page }, info) => {
   await expectNoSideScroll(page)
 })
 
+test('Codex asks with buttons', async ({ page }, info) => {
+  await addRepoAndPick(page, fixture(info).chat)
+  await page.getByRole('link', { name: 'Discussions' }).click()
+  await page.getByLabel('Repository').selectOption({ label: `chat-${info.project.name}` })
+  await page.getByLabel('Model', { exact: true }).selectOption('codex gpt-x')
+  await page.getByLabel('Start a discussion').fill('Ask me two things')
+  await page.getByRole('button', { name: 'Start', exact: true }).click()
+  const card = page.getByRole('region', { name: 'Question' })
+  await card.getByRole('button', { name: 'Short' }).click()
+  await card.getByRole('button', { name: 'Timeout' }).click()
+  await expectNoSideScroll(page)
+  if (isMobile(info)) await expectTapTargets(page)
+  await card.getByRole('button', { name: 'Answer' }).click()
+  await expect(page.getByText('Which errors count: Timeout')).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Short' })).toBeDisabled()
+})
+
 test('stop, redirect, make a task, delete', async ({ page }, info) => {
   await addRepoAndPick(page, fixture(info).chat)
   await page.goto('/discussions')

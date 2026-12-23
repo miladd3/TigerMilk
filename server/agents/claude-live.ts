@@ -10,13 +10,8 @@ import { safeEnv } from '../shared/childenv.ts'
 import { TOOLS, readAnswer, spent, stopped } from './claude.ts'
 import { modelOf } from './model.ts'
 import { killGroup, track } from './procs.ts'
-import type { AgentRequest, AgentResult } from './types.ts'
+import type { AgentResult, LiveRequest } from './types.ts'
 import type { Question } from '../../shared/types.ts'
-
-export interface LiveRequest extends AgentRequest {
-  /** Claude asks the human to choose. It then ends its reply; the choice comes as the next message. */
-  onAsk?: (questions: Question[]) => void
-}
 
 interface Reply {
   req: LiveRequest

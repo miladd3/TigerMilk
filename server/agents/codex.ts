@@ -1,5 +1,5 @@
 // The official `codex app-server` (JSON-RPC over stdio, SPEC §8.1). Protocol: docs/notes/codex-app-server-protocol.md.
-// One app-server process per call. No tokens are read or stored: codex uses its own login.
+// One app-server process per call; discussions keep one open (codex-live.ts). No tokens are read or stored: codex uses its own login.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { env } from '../shared/env.ts'
 import { safeEnv } from '../shared/childenv.ts'
@@ -9,7 +9,7 @@ import { LimitError, type AgentRequest, type AgentResult, type Provider, type Us
 
 const LIMIT_CODES = new Set(['usageLimitExceeded'])
 
-interface Rpc {
+export interface Rpc {
   request<T = any>(method: string, params?: unknown): Promise<T>
   notify(method: string, params?: unknown): void
   onNotification(fn: (method: string, params: any) => void): void
@@ -17,8 +17,8 @@ interface Rpc {
   proc: ChildProcessWithoutNullStreams
 }
 
-function startServer(cwd: string, signal?: AbortSignal): Rpc {
-  const proc = spawn(env.codexBin, ['app-server'], { cwd, env: safeEnv({ OPENAI_API_KEY: process.env.OPENAI_API_KEY }), signal })
+export function startServer(cwd: string, o: { signal?: AbortSignal; detached?: boolean; args?: string[] } = {}): Rpc {
+  const proc = spawn(env.codexBin, ['app-server', ...(o.args ?? [])], { cwd, env: safeEnv({ OPENAI_API_KEY: process.env.OPENAI_API_KEY }), signal: o.signal, detached: o.detached })
   proc.stdin.on('error', () => {}) // a codex that exits early must not crash the server (EPIPE)
   let nextId = 1
   let buf = ''
@@ -86,8 +86,8 @@ function startServer(cwd: string, signal?: AbortSignal): Rpc {
   }
 }
 
-async function handshake(rpc: Rpc) {
-  await rpc.request('initialize', { clientInfo: { name: 'factory', title: 'Factory', version: '0.1.0' }, capabilities: null })
+async function handshake(rpc: Rpc, experimentalApi = false) {
+  await rpc.request('initialize', { clientInfo: { name: 'factory', title: 'Factory', version: '0.1.0' }, capabilities: experimentalApi ? { experimentalApi } : null })
   rpc.notify('initialized')
 }
 
@@ -104,6 +104,90 @@ export function fromSnapshot(s: any) {
     utilization: top?.usedPercent,
     resetsAt: typeof top?.resetsAt === 'number' ? top.resetsAt * 1000 : undefined,
     limited: !!s?.rateLimitReachedType,
+  }
+}
+
+export const textInput = (text: string) => [{ type: 'text', text, text_elements: [] }]
+
+/** Say hello, then start the thread or go on with the one the request names. Returns its id. */
+export async function openThread(rpc: Rpc, req: AgentRequest, experimentalApi = false): Promise<string> {
+  await handshake(rpc, experimentalApi)
+  const params = {
+    cwd: req.cwd,
+    model: req.modelName ?? env.models.codex ?? null,
+    approvalPolicy: 'never',
+    sandbox: req.tools === 'edit' || req.tools === 'discuss' ? 'workspace-write' : 'read-only',
+    developerInstructions: req.system ?? null,
+  }
+  let threadId = req.resume
+  if (threadId) await rpc.request('thread/resume', { threadId, ...params })
+  else threadId = (await rpc.request<{ thread: { id: string } }>('thread/start', { ...params, ephemeral: !req.persist })).thread.id
+  req.onSession?.(threadId)
+  return threadId
+}
+
+export interface TurnEnd {
+  status: string
+  error?: any
+}
+export const GONE: TurnEnd = { status: 'failed', error: { message: 'codex app-server stopped' } }
+
+/** Follows the events of one answer. `event` returns how the turn ended, once it has. */
+export function readAnswer<T>(req: AgentRequest, report: UsageReporter, threadId: string) {
+  let lastSnapshot: any
+  let tokens = 0
+  let context: number | undefined
+  let finalText = ''
+  return {
+    event(method: string, p: any): TurnEnd | undefined {
+      if (p.threadId && p.threadId !== threadId) return
+      if (method === 'item/completed') {
+        const it = p.item ?? {}
+        if (it.type === 'agentMessage' && typeof it.text === 'string') {
+          if (it.phase !== 'commentary') finalText = it.text
+          if (!req.schema || !/^\s*[{[]/.test(it.text)) req.onLog?.('text', it.text)
+        } else if (it.type === 'commandExecution') req.onLog?.('tool', `Bash ${String(it.command ?? '').slice(0, 200)}`)
+        else if (it.type === 'fileChange') req.onLog?.('tool', `Edit ${(it.changes ?? []).map((c: any) => c.path).join(', ')}`)
+      } else if (method === 'item/agentMessage/delta') {
+        if (typeof p.delta === 'string') req.onDelta?.(p.delta)
+      } else if (method === 'thread/tokenUsage/updated') {
+        // `last` is this turn; `total` would count a resumed thread's earlier turns again.
+        const u = p.tokenUsage
+        tokens += u?.last?.totalTokens ?? 0
+        if (u?.last && u.modelContextWindow) context = (u.last.totalTokens / u.modelContextWindow) * 100
+      } else if (method === 'account/rateLimits/updated') {
+        lastSnapshot = { ...lastSnapshot, ...p.rateLimits }
+        report('codex', fromSnapshot(lastSnapshot))
+      } else if (method === 'turn/completed') return { status: p.turn?.status, error: p.turn?.error }
+    },
+
+    async finish(rpc: Rpc, end: TurnEnd): Promise<AgentResult<T>> {
+      report('codex', {}, tokens)
+      if (end.status !== 'completed') {
+        const info = end.error?.codexErrorInfo
+        const message = String(end.error?.message ?? `turn ${end.status}`)
+        if ((typeof info === 'string' && LIMIT_CODES.has(info)) || isLimitMessage(message)) {
+          let resetAt = parseResetTime(message)
+          try {
+            const rl = await rpc.request<{ rateLimits: any }>('account/rateLimits/read')
+            const s = fromSnapshot(rl.rateLimits)
+            report('codex', { ...s, limited: true })
+            resetAt = s.resetsAt ?? resetAt
+          } catch { /* keep the parsed time */ }
+          throw new LimitError(`Plan limit reached: ${message.slice(0, 300)}`, resetAt, threadId)
+        }
+        throw new Error(`codex error: ${message.slice(0, 500)}`)
+      }
+      let data: unknown
+      if (req.schema) {
+        try {
+          data = JSON.parse(finalText.replace(/^```(?:json)?\s*|\s*```$/g, ''))
+        } catch {
+          throw new Error('codex did not return structured output')
+        }
+      }
+      return { text: finalText, data: data as T, sessionId: threadId, tokens, costUsd: 0, context }
+    },
   }
 }
 
@@ -148,89 +232,24 @@ export function createCodex(report: UsageReporter): Provider {
     },
 
     async run<T>(req: AgentRequest): Promise<AgentResult<T>> {
-      const rpc = startServer(req.cwd, req.signal)
+      const rpc = startServer(req.cwd, { signal: req.signal })
       try {
-        await handshake(rpc)
-        const sandbox = req.tools === 'edit' || req.tools === 'discuss' ? 'workspace-write' : 'read-only'
-        const threadParams = {
-          cwd: req.cwd,
-          model: req.modelName ?? env.models.codex ?? null,
-          approvalPolicy: 'never',
-          sandbox,
-          developerInstructions: req.system ?? null,
-        }
-        let threadId: string
-        if (req.resume) {
-          await rpc.request('thread/resume', { threadId: req.resume, ...threadParams })
-          threadId = req.resume
-        } else {
-          const r = await rpc.request<{ thread: { id: string } }>('thread/start', { ...threadParams, ephemeral: !req.persist })
-          threadId = r.thread.id
-        }
-        req.onSession?.(threadId)
-
-        let lastSnapshot: any
-        let tokens = 0
-        let context: number | undefined
-        let finalText = ''
-        const done = new Promise<{ status: string; error: any }>((resolve) => {
+        const threadId = await openThread(rpc, req)
+        const answer = readAnswer<T>(req, report, threadId)
+        const done = new Promise<TurnEnd>((resolve) => {
           rpc.onNotification((method, p) => {
-            if (p.threadId && p.threadId !== threadId) return
-            if (method === 'item/completed') {
-              const it = p.item ?? {}
-              if (it.type === 'agentMessage' && typeof it.text === 'string') {
-                if (it.phase !== 'commentary') finalText = it.text
-                if (!req.schema || !/^\s*[{[]/.test(it.text)) req.onLog?.('text', it.text)
-              } else if (it.type === 'commandExecution') req.onLog?.('tool', `Bash ${String(it.command ?? '').slice(0, 200)}`)
-              else if (it.type === 'fileChange') req.onLog?.('tool', `Edit ${(it.changes ?? []).map((c: any) => c.path).join(', ')}`)
-            } else if (method === 'item/agentMessage/delta') {
-              if (typeof p.delta === 'string') req.onDelta?.(p.delta)
-            } else if (method === 'thread/tokenUsage/updated') {
-              // `last` is this turn; `total` would count a resumed thread's earlier turns again.
-              const u = p.tokenUsage
-              tokens += u?.last?.totalTokens ?? 0
-              if (u?.last && u.modelContextWindow) context = (u.last.totalTokens / u.modelContextWindow) * 100
-            } else if (method === 'account/rateLimits/updated') {
-              lastSnapshot = { ...lastSnapshot, ...p.rateLimits }
-              report('codex', fromSnapshot(lastSnapshot))
-            } else if (method === 'turn/completed') resolve({ status: p.turn?.status, error: p.turn?.error })
+            const end = answer.event(method, p)
+            if (end) resolve(end)
           })
-          rpc.proc.on('close', () => resolve({ status: 'failed', error: { message: 'codex app-server stopped' } }))
+          rpc.proc.on('close', () => resolve(GONE))
         })
-
         await rpc.request('turn/start', {
           threadId,
-          input: [{ type: 'text', text: req.prompt, text_elements: [] }],
+          input: textInput(req.prompt),
           ...(req.effort ? { effort: req.effort } : {}),
           ...(req.schema ? { outputSchema: strictSchema(req.schema) } : {}),
         })
-        const end = await done
-        report('codex', {}, tokens)
-
-        if (end.status !== 'completed') {
-          const info = end.error?.codexErrorInfo
-          const message = String(end.error?.message ?? `turn ${end.status}`)
-          if ((typeof info === 'string' && LIMIT_CODES.has(info)) || isLimitMessage(message)) {
-            let resetAt = parseResetTime(message)
-            try {
-              const rl = await rpc.request<{ rateLimits: any }>('account/rateLimits/read')
-              const s = fromSnapshot(rl.rateLimits)
-              report('codex', { ...s, limited: true })
-              resetAt = s.resetsAt ?? resetAt
-            } catch { /* keep the parsed time */ }
-            throw new LimitError(`Plan limit reached: ${message.slice(0, 300)}`, resetAt, threadId)
-          }
-          throw new Error(`codex error: ${message.slice(0, 500)}`)
-        }
-        let data: unknown
-        if (req.schema) {
-          try {
-            data = JSON.parse(finalText.replace(/^```(?:json)?\s*|\s*```$/g, ''))
-          } catch {
-            throw new Error('codex did not return structured output')
-          }
-        }
-        return { text: finalText, data: data as T, sessionId: threadId, tokens, costUsd: 0, context }
+        return await answer.finish(rpc, await done)
       } finally {
         rpc.close()
       }

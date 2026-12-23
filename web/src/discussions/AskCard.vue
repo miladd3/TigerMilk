@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import BaseButton from '@/shared/BaseButton.vue'
 import type { Question } from '@shared/types'
 
-/** Claude asks you to choose. One question with one answer is a single click; the message box works too. */
+/** The agent asks you to choose. One question with one answer is a single click; the message box works too. */
 const props = defineProps<{ questions: Question[]; answered: boolean }>()
 const emit = defineEmits<{ answer: [text: string] }>()
 
@@ -33,7 +33,7 @@ const send = () => emit('answer', props.questions.map((q, i) => `${q.header}: ${
         @click="pick(i, o.label)"
       >
         <span class="ask-card-label">{{ o.label }}</span>
-        <span class="ask-card-description">{{ o.description }}</span>
+        <span v-if="o.description" class="ask-card-description">{{ o.description }}</span>
       </button>
     </div>
     <BaseButton v-if="!single && !answered" variant="primary" class="ask-card-send" :disabled="picked.some((p) => !p.length)" @click="send">Answer</BaseButton>
