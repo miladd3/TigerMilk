@@ -67,6 +67,7 @@ The agents are the official `claude` and `codex` programs, running on your machi
 
 - [Guide](docs/guide.md): all features, servers, settings, tests and code layout
 - [Spec](SPEC.md): what it is and why it works this way
+- [Contributing](CONTRIBUTING.md) and [reporting a security problem](SECURITY.md)
 
 TigerMilk is an independent project, not made or endorsed by Anthropic or OpenAI.
 
