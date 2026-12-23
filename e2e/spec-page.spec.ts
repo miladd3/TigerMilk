@@ -34,7 +34,7 @@ test('read the page, ask about it, change it, go back', async ({ page, context }
   await page.getByRole('button', { name: 'Ask', exact: true }).click()
   await expect(page.getByText(/up to 3 times/).last()).toBeVisible()
   await expect(box).toHaveValue('')
-  await expect(page.getByLabel('Draft')).toHaveCount(0)
+  await expect(page.getByRole('combobox', { name: 'Draft' })).toHaveCount(0)
   await expectNoSideScroll(page)
   if (isMobile(info)) await expectTapTargets(page, 'main button:visible')
   await shot('spec-2-asked')
@@ -51,10 +51,10 @@ test('read the page, ask about it, change it, go back', async ({ page, context }
   await expect(page.getByText('You asked: “Show what happens when all three fail”')).toBeVisible()
   await expect(page.getByText(/You edited the goal or the checklist/)).toHaveCount(0)
   await shot('spec-3-draft')
-  await page.getByLabel('Draft').selectOption('1')
+  await page.getByRole('combobox', { name: 'Draft' }).selectOption('1')
   await expect(inside.getByText(/Draft two/)).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: 'Criterion 1' })).toHaveValue('Retries 3 times')
-  await page.getByLabel('Draft').selectOption('2')
+  await page.getByRole('combobox', { name: 'Draft' }).selectOption('2')
   await expect(inside.getByText(/Draft two/)).toBeVisible()
 
   // Approved: the page and the questions stay on the spec card.

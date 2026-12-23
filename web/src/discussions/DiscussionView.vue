@@ -2,14 +2,14 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppBar from '@/shared/AppBar.vue'
-import BaseButton from '@/shared/BaseButton.vue'
 import MessageBox from '@/shared/MessageBox.vue'
 import DiscussionPull from './DiscussionPull.vue'
-import DiscussionStatus from './DiscussionStatus.vue'
 import DiscussionThread from './DiscussionThread.vue'
 import HandoffForm from './HandoffForm.vue'
+import ModelPicker from './ModelPicker.vue'
 import { useDiscussion } from './useDiscussion'
-import { STATE_LABEL, clock } from '@/shared/format'
+import { useModels } from './useModels'
+import { STATE_LABEL, clock, count } from '@/shared/format'
 import type { HandoffDraft } from '@shared/types'
 
 const route = useRoute()
@@ -19,11 +19,14 @@ const { discussion, loadError, busy, error, send, setModel, stop, resume, rechec
 
 const working = computed(() => discussion.value?.status === 'running')
 const openPr = computed(() => discussion.value?.pr?.state === 'open')
-/** Why Open PR can't be pressed now. */
-const prBlocked = computed(() => {
-  const d = discussion.value
-  if (!d) return ''
-  return d.prProblem ?? (!d.unpushed ? 'No code was changed in this discussion yet' : d.status === 'running' ? 'Wait for the agent, or stop it' : '')
+const canPr = computed(() => !!discussion.value?.unpushed && !openPr.value && !discussion.value.prProblem)
+
+// The agent stays the same, because it holds the talk; its model can change between replies.
+const allModels = useModels(() => discussion.value?.repo.id)
+const models = computed(() => allModels.value.filter((a) => a.agent === discussion.value?.agent))
+const pick = computed({
+  get: () => ({ agent: discussion.value!.agent, model: discussion.value!.model ?? '', effort: discussion.value!.effort ?? '' }),
+  set: (p) => void setModel(p.model, p.effort),
 })
 
 const form = ref<'pr' | 'task' | null>(null)
@@ -85,16 +88,20 @@ watch(form, (f) => { if (f) void nextTick(toEnd) })
           <div class="discussion-view-heading">
             <h1 class="discussion-view-title">{{ discussion.title }}</h1>
             <p class="discussion-view-meta">
-              {{ discussion.repo.name }} · {{ discussion.agent }}
+              {{ discussion.repo.name }}
               <template v-if="discussion.changes.length"> · {{ discussion.changes.length }} file{{ discussion.changes.length === 1 ? '' : 's' }} changed</template>
             </p>
           </div>
-          <div v-if="confirmDelete" class="discussion-view-delete">
-            <span class="discussion-view-delete-ask">Delete it{{ discussion.unpushed ? ' and its code' : '' }}?</span>
-            <BaseButton variant="danger" class="discussion-view-button" :disabled="busy" @click="onDelete">Yes</BaseButton>
-            <BaseButton class="discussion-view-button" @click="confirmDelete = false">No</BaseButton>
+          <div v-if="confirmDelete" class="discussion-view-actions">
+            <span>Delete it{{ discussion.unpushed ? ' and its code' : '' }}?</span>
+            <button class="discussion-view-action discussion-view-action--danger" type="button" :disabled="busy" @click="onDelete">Yes</button>
+            <button class="discussion-view-action" type="button" @click="confirmDelete = false">No</button>
           </div>
-          <BaseButton v-else variant="ghost" class="discussion-view-button" @click="confirmDelete = true">Delete</BaseButton>
+          <div v-else class="discussion-view-actions">
+            <button class="discussion-view-action" type="button" @click="confirmDelete = true">Delete</button>
+            <button class="discussion-view-action" type="button" :disabled="busy" @click="openForm('task')">Make a task</button>
+            <button v-if="canPr && form !== 'pr'" class="discussion-view-action discussion-view-action--main" type="button" :disabled="working || busy" @click="openForm('pr')">Open PR</button>
+          </div>
         </header>
 
         <p v-if="discussion.unpushed && discussion.prProblem" class="discussion-view-meta">No pull request from here: {{ discussion.prProblem }}</p>
@@ -106,7 +113,7 @@ watch(form, (f) => { if (f) void nextTick(toEnd) })
         </p>
         <div v-if="discussion.status === 'interrupted'" class="discussion-view-interrupted">
           <span>The agent was interrupted.</span>
-          <BaseButton class="discussion-view-button" :disabled="busy" @click="resume">Continue</BaseButton>
+          <button class="discussion-view-action discussion-view-action--main" type="button" :disabled="busy" @click="resume">Continue</button>
         </div>
 
         <ul v-if="discussion.tasks.length" class="discussion-view-tasks" aria-label="Tasks from this discussion">
@@ -123,18 +130,24 @@ watch(form, (f) => { if (f) void nextTick(toEnd) })
         <div class="discussion-view-composer">
           <MessageBox
             label="Message the agent"
-            :placeholder="working ? 'Say something: the agent stops, reads it, and goes on' : 'Reply'"
+            :placeholder="working ? 'Say something while it works' : 'Reply'"
             :rows="1"
             attach
             :busy="busy"
+            :stoppable="working || discussion.status === 'waiting_limit'"
             :error="form ? null : error"
             @send="onSend"
+            @stop="stop"
           >
-            <BaseButton v-if="working || discussion.status === 'waiting_limit'" class="discussion-view-button" :disabled="busy" @click="stop">Stop</BaseButton>
-            <BaseButton v-if="!openPr" class="discussion-view-button" :disabled="!!prBlocked || busy" :title="prBlocked" @click="openForm('pr')">Open PR</BaseButton>
-            <BaseButton class="discussion-view-button" :disabled="busy" @click="openForm('task')">Make a task</BaseButton>
+            <ModelPicker v-model="pick" :agents="models" />
           </MessageBox>
-          <DiscussionStatus :discussion="discussion" class="discussion-view-status" @pick="setModel" />
+          <p class="discussion-view-used">
+            <template v-if="discussion.used">
+              <span v-if="discussion.used.context !== undefined">{{ Math.round(discussion.used.context) }}% context</span>
+              <span>{{ count(discussion.used.tokens) }} tokens</span>
+              <span v-if="discussion.used.costUsd" title="Claude's own estimate at API prices. A plan is not charged per message.">≈ ${{ discussion.used.costUsd.toFixed(2) }}</span>
+            </template>
+          </p>
         </div>
       </template>
     </main>
@@ -143,25 +156,46 @@ watch(form, (f) => { if (f) void nextTick(toEnd) })
 
 <style scoped>
 .discussion-view { display: flex; flex-direction: column; min-height: 100dvh; }
-.discussion-view-main { flex: 1; display: flex; flex-direction: column; gap: var(--space-4); width: min(792px, 100%); margin: 0 auto; padding: var(--space-6) var(--space-4) 0; }
+.discussion-view-main { flex: 1; display: flex; flex-direction: column; gap: var(--space-4); width: min(752px, 100%); margin: 0 auto; padding: 0 var(--space-4); }
 .discussion-view-error { margin: 0; color: var(--color-important); }
-.discussion-view-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3) var(--space-4); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-text); }
+/* The title and what you can do next stay in reach while the talk scrolls. */
+.discussion-view-header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-4); padding: var(--space-4) 0 var(--space-3); background: var(--color-bg); }
 .discussion-view-heading { min-width: 0; }
-.discussion-view-title { margin: 0; font-family: var(--font-name); font-size: 20px; line-height: 1.3; overflow-wrap: anywhere; }
-.discussion-view-meta { margin: 2px 0 0; color: var(--color-text-muted); font-size: var(--text-sm); }
-.discussion-view-button { min-height: 36px; }
-.discussion-view-limit { margin: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--color-warn); background: var(--color-warn-soft); font-weight: 600; }
-.discussion-view-interrupted { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
-.discussion-view-tasks { margin: 0; padding: 0; border: 1px solid var(--color-border); list-style: none; & li + li { border-top: 1px solid var(--color-border); } }
-.discussion-view-task { display: flex; align-items: center; gap: var(--space-3); min-height: 40px; padding: var(--space-2) var(--space-3); color: var(--color-text); font-size: var(--text-sm); text-decoration: none; &:hover { background: var(--color-select-soft); } }
-.discussion-view-task-title { flex: 1; min-width: 0; font-family: var(--font-name); font-weight: 600; overflow-wrap: anywhere; }
+.discussion-view-title { margin: 0; font-size: 16px; font-weight: 650; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.discussion-view-meta { margin: 0; color: var(--color-text-muted); font-size: var(--text-sm); }
+.discussion-view-actions { flex: none; display: flex; align-items: center; gap: 2px; font-size: var(--text-sm); }
+.discussion-view-action {
+  min-height: 32px;
+  padding: 0 10px;
+  border: none;
+  background: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  &:hover:not(:disabled) { background: var(--color-surface-2); color: var(--color-text); }
+  &:disabled { opacity: 0.45; cursor: default; }
+}
+.discussion-view-action--main, .discussion-view-action--main:hover:not(:disabled) { margin-left: var(--space-1); background: var(--color-accent); color: var(--color-accent-text); font-weight: 600; }
+.discussion-view-action--danger, .discussion-view-action--danger:hover:not(:disabled) { color: var(--color-important); font-weight: 600; }
+.discussion-view-limit { margin: 0; padding: var(--space-3) var(--space-4); background: var(--color-warn-soft); font-size: var(--text-sm); }
+.discussion-view-interrupted { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); color: var(--color-text-muted); font-size: var(--text-sm); }
+.discussion-view-tasks { margin: 0; padding: 0; list-style: none; }
+.discussion-view-task { display: flex; align-items: center; gap: var(--space-3); min-height: 40px; padding: var(--space-2) var(--space-4); background: var(--color-surface-2); color: var(--color-text); font-size: var(--text-sm); text-decoration: none; &:hover .discussion-view-task-title { text-decoration: underline; text-underline-offset: 3px; } }
+.discussion-view-tasks li + li { margin-top: var(--space-1); }
+.discussion-view-task-title { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .discussion-view-task-state { flex: none; color: var(--color-text-muted); }
 /* Always in reach at the bottom of the window. */
-.discussion-view-composer { position: sticky; bottom: 0; margin-top: auto; padding: var(--space-2) 0 var(--space-3); background: var(--color-bg); }
-.discussion-view-status { margin-top: var(--space-2); }
-.discussion-view-delete { flex: none; display: flex; align-items: center; gap: var(--space-2); }
-.discussion-view-delete-ask { font-size: var(--text-sm); }
+.discussion-view-composer { position: sticky; bottom: 0; margin-top: auto; padding: var(--space-2) 0; background: var(--color-bg); }
+.discussion-view-used { display: flex; justify-content: center; gap: var(--space-3); min-height: 18px; margin: 6px 0 0; color: var(--color-text-muted); font-size: var(--text-xs); }
 @media (max-width: 760px) {
-  .discussion-view-main { padding: var(--space-4) var(--space-3) 0; }
+  .discussion-view-main { padding: 0 var(--space-3); }
+  /* The title gets its own line. */
+  .discussion-view-header { flex-wrap: wrap; gap: 0 var(--space-2); padding: var(--space-3) 0 var(--space-1); }
+  .discussion-view-heading { display: contents; }
+  .discussion-view-title { flex: 0 0 100%; }
+  .discussion-view-meta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .discussion-view-action { min-height: 36px; }
 }
 </style>

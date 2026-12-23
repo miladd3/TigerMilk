@@ -134,6 +134,19 @@ export function createCodex(report: UsageReporter): Provider {
       return ok
     },
 
+    async models() {
+      const rpc = startServer(process.cwd())
+      const timer = setTimeout(() => rpc.close(), 15_000)
+      try {
+        await handshake(rpc)
+        const { data } = await rpc.request<{ data: Record<string, any>[] }>('model/list', {})
+        return data.map((m) => ({ value: m.model, name: m.displayName, efforts: m.supportedReasoningEfforts.map((e: any) => e.reasoningEffort), isDefault: m.isDefault }))
+      } finally {
+        clearTimeout(timer)
+        rpc.close()
+      }
+    },
+
     async run<T>(req: AgentRequest): Promise<AgentResult<T>> {
       const rpc = startServer(req.cwd, req.signal)
       try {
@@ -188,6 +201,7 @@ export function createCodex(report: UsageReporter): Provider {
         await rpc.request('turn/start', {
           threadId,
           input: [{ type: 'text', text: req.prompt, text_elements: [] }],
+          ...(req.effort ? { effort: req.effort } : {}),
           ...(req.schema ? { outputSchema: strictSchema(req.schema) } : {}),
         })
         const end = await done

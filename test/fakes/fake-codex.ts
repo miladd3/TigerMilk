@@ -46,6 +46,7 @@ rl.on('line', (line) => {
   if (method === 'initialize') return send({ id, result: { userAgent: 'fake', codexHome: '/tmp', platformFamily: 'unix', platformOs: 'linux' } })
   if (method === 'initialized') return
   if (method === 'account/read') return send({ id, result: process.env.FAKE_CODEX_LOGGED_OUT ? { account: null, requiresOpenaiAuth: true } : { account: { type: 'chatgpt', email: 'x', planType: 'plus' }, requiresOpenaiAuth: true } })
+  if (method === 'model/list') return send({ id, result: { data: [{ id: 'gpt-x', model: 'gpt-x', displayName: 'GPT-X 1.0', isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: 'low', description: '' }, { reasoningEffort: 'high', description: '' }] }], nextCursor: null } })
   if (method === 'account/rateLimits/read') {
     return send({ id, result: { rateLimits: { primary: { usedPercent: limited ? 100 : 10, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 2 }, secondary: null, rateLimitReachedType: limited ? 'rate_limit_reached' : null } } })
   }

@@ -18,4 +18,6 @@ Events, one JSON object per line:
 
 Since claude 2.1.277 a resumed session's `total_cost_usd` already includes its earlier calls, so discussions show the latest value and never add them up (docs: agent-sdk/cost-tracking). `usage` is per call. Context use: the last main `assistant` message's input + cache tokens, over `modelUsage[model].contextWindow` in the result.
 
+Model list (observed 2026-12-22, claude 2.1.356): start `claude -p --input-format stream-json --output-format stream-json --verbose` and write `{"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}`. The `control_response` holds `models[]` with `value` (opus), `resolvedModel` (claude-opus-5-6) and `supportedEffortLevels`. It takes 0.3 s, sends no prompt, and works signed out. The Agent SDK gets its `supportedModels()` the same way.
+
 Limit messages seen in the wild (handled by `server/agents/limits.ts`): `Claude AI usage limit reached|<epoch seconds>`, `You've hit your limit · resets 2pm`, plus relative forms like "try again in 45 minutes".

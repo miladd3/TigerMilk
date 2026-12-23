@@ -43,16 +43,16 @@ const canMerge = computed(() => checks.value?.status === 'passed' && (props.disc
 </template>
 
 <style scoped>
-.discussion-pull { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 2px solid var(--color-text); background: var(--color-surface); }
+.discussion-pull { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); background: var(--color-surface-2); }
 .discussion-pull-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-4); }
-.discussion-pull-link { font-family: var(--font-name); font-weight: 700; color: var(--color-text); }
+.discussion-pull-link { font-weight: 700; color: var(--color-text); }
 .discussion-pull-fact { font-size: var(--text-sm); color: var(--color-text-muted); }
 .discussion-pull-fact--passed { color: var(--color-ok); font-weight: 700; }
 .discussion-pull-fact--failed { color: var(--color-important); font-weight: 700; }
 .discussion-pull-fact--running { color: var(--color-select); font-weight: 700; }
 .discussion-pull-output { font-size: var(--text-sm); min-width: 0; }
 .discussion-pull-output-head { cursor: pointer; overflow-wrap: anywhere; }
-.discussion-pull-output-text { max-height: 260px; margin: var(--space-2) 0 0; padding: var(--space-2); background: var(--color-surface-2); overflow: auto; }
+.discussion-pull-output-text { max-height: 260px; margin: var(--space-2) 0 0; padding: var(--space-2); background: var(--color-surface); overflow: auto; }
 .discussion-pull-note { margin: 0; font-size: var(--text-sm); }
 .discussion-pull-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .discussion-pull-button { min-height: 36px; padding: 0 var(--space-4); }

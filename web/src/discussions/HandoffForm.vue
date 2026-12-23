@@ -51,8 +51,9 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.handoff-form { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border: 2px solid var(--color-text); background: var(--color-surface); }
-.handoff-form-heading { margin: 0; font-family: var(--font-name); font-size: var(--text-lg); }
+.handoff-form { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); background: var(--color-surface-2); }
+.handoff-form :deep(.text-field-input) { font-family: inherit; }
+.handoff-form-heading { margin: 0; font-size: 16px; }
 .handoff-form-field { display: flex; flex-direction: column; gap: 4px; }
 .handoff-form-label { font-size: var(--text-sm); font-weight: 500; }
 .handoff-form-body { padding: 8px 12px; border: 1px solid var(--color-border); background: var(--color-bg); font-size: 16px; line-height: 1.45; resize: vertical; &:focus { outline: none; border-color: var(--color-select); box-shadow: inset 0 0 0 1px var(--color-select); } }

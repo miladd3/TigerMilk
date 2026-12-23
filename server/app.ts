@@ -17,7 +17,7 @@ import * as preview from './tasks/preview.ts'
 import * as update from './update/update.ts'
 import * as usage from './agents/usage.ts'
 import * as queue from './agents/queue.ts'
-import { providers } from './agents/index.ts'
+import { models, providers } from './agents/index.ts'
 import { subscribe } from './shared/events.ts'
 import { env } from './shared/env.ts'
 import { HttpError } from './repos/repos.ts'
@@ -118,6 +118,7 @@ route('GET', '/api/runs/:id/prompts', (p) => tasks.sentPrompts(int(p.id)))
 route('GET', '/api/runs/:id/events', (p, q) => tasks.runEvents(int(p.id), Number(q.get('after') ?? 0)))
 
 // discussions
+route('GET', '/api/repos/:id/models', async (p) => models(await repos.config(repos.byId(int(p.id)).path)))
 route('GET', '/api/discussions', () => discussions.list())
 route('POST', '/api/discussions', (_, __, b) => discussions.create(b))
 route('GET', '/api/discussions/:id', (p) => discussions.detail(int(p.id)))

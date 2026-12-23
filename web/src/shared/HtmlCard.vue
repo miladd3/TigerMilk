@@ -66,22 +66,21 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
-  border-bottom: 1px solid var(--color-border);
 }
-.html-card-title { flex: 1; min-width: 0; font-family: var(--font-name); font-size: var(--text-sm); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.html-card-title { flex: 1; min-width: 0; font-size: var(--text-sm); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .html-card-action {
   flex: none;
   display: inline-flex;
   align-items: center;
   min-height: 30px;
   padding: 0 10px;
-  border: 1px solid transparent;
+  border: none;
   background: none;
   color: var(--color-text);
   font-size: var(--text-sm);
   text-decoration: none;
   cursor: pointer;
-  &:hover { border-color: var(--color-border); background: var(--color-select-soft); }
+  &:hover { background: var(--color-surface-2); }
 }
 /* color-scheme: the page inside follows light and dark like the app around it. */
 .html-card-frame { display: block; width: 100%; height: var(--html-card-height); border: none; color-scheme: light dark; }

@@ -39,7 +39,7 @@ test('talk, see a page, open a pull request, merge', async ({ page, context }, i
   await tab.close()
 
   // Nothing changed yet, so there is nothing to open.
-  await expect(page.getByRole('button', { name: 'Open PR' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Open PR' })).toHaveCount(0)
   await page.getByLabel('Message the agent').fill('Now fix it')
   await page.getByRole('button', { name: 'Send' }).click()
   await expect(page.getByText('Fixed in')).toBeVisible()
@@ -74,9 +74,9 @@ test('stop, redirect, make a task, delete', async ({ page }, info) => {
   await expect(page.getByText('Yes, that works too.')).toBeVisible()
 
   // A picked model stays, and the reply says what it took.
-  await page.getByLabel('Model', { exact: true }).selectOption('haiku')
+  await page.getByLabel('Model', { exact: true }).selectOption({ label: 'Opus 5.5' })
   await page.getByLabel('Effort').selectOption('low')
-  await expect(page.getByText(/^Worked for \d+s · 150 tokens$/)).toBeVisible()
+  await expect(page.getByText(/^Worked for \d+s · 150 tokens · /)).toBeVisible()
   await expect(page.getByText('4% context')).toBeVisible()
 
   // An image, removed and attached again.
@@ -91,8 +91,8 @@ test('stop, redirect, make a task, delete', async ({ page }, info) => {
   // Asked in words, the agent writes the task; nothing starts before you say so.
   await page.getByLabel('Message the agent').fill('Make a task to cap the wait')
   await page.getByRole('button', { name: 'Send' }).click()
-  await expect(page.getByText(/Attached images: \.factory-images\/\w+\.png/)).toBeVisible()
-  await expect(page.getByLabel('Model', { exact: true })).toHaveValue('haiku')
+  await expect(page.getByText('1 image attached')).toBeVisible()
+  await expect(page.getByLabel('Model', { exact: true })).toHaveValue('claude opus')
   await page.getByRole('button', { name: 'Edit and start' }).click()
   await expect(page.getByLabel('Title')).toHaveValue('Cap the retry wait')
   await expect(page.getByLabel('Description')).toHaveValue('Never wait more than 8 s.')

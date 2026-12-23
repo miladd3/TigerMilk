@@ -6,7 +6,7 @@ import { request } from 'node:http'
 import { join } from 'node:path'
 import { addOrigin, git, makeRepo, startServer, waitFor, type TestServer } from '../helpers.ts'
 import { startFakeGitHub } from '../fakes/fake-github.ts'
-import type { Discussion, DiscussionDetail, HandoffDraft, Review, ServerEvent, Task, TaskDetail } from '../../shared/types.ts'
+import type { AgentModels, Discussion, DiscussionDetail, HandoffDraft, Review, ServerEvent, Task, TaskDetail } from '../../shared/types.ts'
 
 const servers: TestServer[] = []
 const closers: (() => unknown)[] = []
@@ -154,7 +154,11 @@ test('shows what the replies took, and answers with the picked model', async () 
   assert.deepEqual([flag(0, '--model'), flag(0, '--effort'), flag(1, '--model'), flag(1, '--effort')], ['opus', 'high', 'haiku', undefined])
 
   assert.equal((await s.raw('PATCH', `/api/discussions/${d.id}`, { model: '--help' })).status, 400)
-  assert.equal((await s.raw('POST', '/api/discussions', { repoId, text: 'x', agent: 'codex', model: 'opus' })).status, 400)
+
+  // The picker shows what the CLIs list, with versions, and which one answers when none is picked.
+  const [claude, codex] = await s.api<AgentModels[]>('GET', `/api/repos/${repoId}/models`)
+  assert.deepEqual([claude.default, claude.models.map((m) => m.name)], ['sonnet', ['Opus 5.5', 'Sonnet 5', 'Haiku 4.5']])
+  assert.deepEqual(codex, { agent: 'codex', default: 'gpt-x', models: [{ value: 'gpt-x', name: 'GPT-X 1.0', efforts: ['low', 'high'] }] })
 })
 
 test('images go to the agent as files, and never count as changed code', async () => {

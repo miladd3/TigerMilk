@@ -33,5 +33,5 @@ const hint = computed(() => HINT[props.state])
 </template>
 
 <style scoped>
-.task-composer-effect { flex: 1; min-width: 0; margin: 0; padding-left: var(--space-1); font-size: var(--text-xs); color: var(--color-text-muted); }
+.task-composer-effect { flex: 1; min-width: 0; margin: 0; padding-left: var(--space-2); font-size: var(--text-xs); color: var(--color-text-muted); }
 </style>

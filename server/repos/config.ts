@@ -122,7 +122,7 @@ function bool(v: unknown, where: string, problems: string[]): boolean | undefine
   return undefined
 }
 
-function modelName(v: unknown, where: string, problems: string[]): string | undefined {
+export function modelName(v: unknown, where: string, problems: string[]): string | undefined {
   if (v === undefined || v === null) return undefined
   if (typeof v === 'string' && /^\w[\w.:/[\]-]*$/.test(v)) return v
   problems.push(`${where}: expected a model name like opus, got ${JSON.stringify(v)}`)

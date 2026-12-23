@@ -1,25 +1,42 @@
 <script setup lang="ts">
-import { CLAUDE_MODELS, EFFORTS } from '@shared/models'
+import { computed } from 'vue'
+import QuietSelect from '@/shared/QuietSelect.vue'
+import type { AgentModels, ProviderName } from '@shared/types'
 
-/** Which Claude model answers, and how hard it thinks. Empty = the default. */
-const model = defineModel<string>('model', { required: true })
-const effort = defineModel<string>('effort', { required: true })
+export interface Pick { agent: ProviderName; model: string; effort: string }
+
+/** Which model answers, with its version, and how hard it thinks. An empty model or effort is the default. */
+const props = defineProps<{ agents: AgentModels[] }>()
+const pick = defineModel<Pick>({ required: true })
+
+const current = computed(() => props.agents.find((a) => a.agent === pick.value.agent))
+const modelOf = (a: AgentModels) => (a.agent === pick.value.agent && pick.value.model) || a.default
+const model = computed(() => current.value?.models.find((m) => m.value === modelOf(current.value!)))
+const chosen = computed({
+  get: () => `${pick.value.agent} ${current.value ? modelOf(current.value) : ''}`,
+  set: (v) => {
+    const [agent, value] = v.split(' ') as [ProviderName, string]
+    const efforts = props.agents.find((a) => a.agent === agent)?.models.find((m) => m.value === value)?.efforts
+    pick.value = { agent, model: value, effort: efforts?.includes(pick.value.effort) ? pick.value.effort : '' }
+  },
+})
+const effort = computed({ get: () => pick.value.effort, set: (v) => { pick.value = { ...pick.value, effort: v } } })
 </script>
 
 <template>
-  <span class="model-picker">
-    <select v-model="model" class="model-picker-select" aria-label="Model">
-      <option value="">default model</option>
-      <option v-for="m in CLAUDE_MODELS" :key="m" :value="m">{{ m }}</option>
-    </select>
-    <select v-model="effort" class="model-picker-select" aria-label="Effort">
-      <option value="">default effort</option>
-      <option v-for="e in EFFORTS" :key="e" :value="e">{{ e }} effort</option>
-    </select>
+  <span v-if="agents.length" class="model-picker">
+    <QuietSelect v-model="chosen" label="Model">
+      <optgroup v-for="a in agents" :key="a.agent" :label="a.agent">
+        <option v-for="m in a.models" :key="m.value" :value="`${a.agent} ${m.value}`">{{ m.name }}</option>
+      </optgroup>
+    </QuietSelect>
+    <QuietSelect v-if="model?.efforts.length" v-model="effort" label="Effort">
+      <option value="">auto effort</option>
+      <option v-for="e in model.efforts" :key="e" :value="e">{{ e }}</option>
+    </QuietSelect>
   </span>
 </template>
 
 <style scoped>
-.model-picker { display: inline-flex; gap: var(--space-2); }
-.model-picker-select { min-width: 0; min-height: 36px; padding: 0 var(--space-2); border: 1px solid var(--color-border); background: var(--color-surface-2); font-family: var(--font-name); font-size: var(--text-sm); }
+.model-picker { display: inline-flex; min-width: 0; }
 </style>
