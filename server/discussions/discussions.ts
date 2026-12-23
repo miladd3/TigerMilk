@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import * as claude from '../agents/claude-live.ts'
 import * as codex from '../agents/codex-live.ts'
 import * as connect from '../setup/connect.ts'
@@ -76,12 +77,15 @@ function patch(id: number, p: Partial<Omit<Row, 'id'>>) {
   changed(id)
 }
 
-function add(id: number, role: MessageRow['role'], text: string): number {
-  const msg = db.run('INSERT INTO discussion_messages (discussion_id, role, text, answered, at) VALUES (?, ?, ?, ?, ?)', id, role, text, role === 'you' ? 0 : 1, db.now())
+function add(id: number, role: MessageRow['role'], text: string, answered = role !== 'you'): number {
+  const msg = db.run('INSERT INTO discussion_messages (discussion_id, role, text, answered, at) VALUES (?, ?, ?, ?, ?)', id, role, text, answered ? 1 : 0, db.now())
   if (role === 'agent') htmlcard.store(msg, text)
   changed(id)
   return msg
 }
+
+/** A note the agent must know about too: it goes along with the next message, once. */
+const addNews = (id: number, text: string) => add(id, 'note', text, false)
 
 /** One human action per discussion at a time. */
 const busy = lock('another action on this discussion is still running')
@@ -180,8 +184,15 @@ function transcript(list: MessageRow[], max = 30_000): string {
   return text.length > max ? `…${text.slice(-max)}` : text
 }
 
-function promptFor(id: number, hasSession: boolean, note?: Note): { prompt: string; upTo: number } {
+const newsText = (list: MessageRow[]) => {
+  const news = list.filter((m) => m.role === 'note' && !m.answered)
+  return news.length ? `What happened since your last reply:\n${news.map((m) => `- ${m.text}`).join('\n')}` : ''
+}
+
+/** `waiting`: there is a message to answer. News alone waits for the next one. */
+function promptFor(id: number, hasSession: boolean, note?: Note): { prompt: string; upTo: number; waiting: boolean } {
   const all = messages(id)
+  const { pr } = toDiscussion(row(id))
   const open = all.filter((m) => m.role === 'you' && !m.answered)
   const before = all.filter((m) => m.answered)
   // A spec chat gets the spec at the start, and again when it changed since the last question.
@@ -190,10 +201,13 @@ function promptFor(id: number, hasSession: boolean, note?: Note): { prompt: stri
   const spec = taskId ? specForChat(taskId) : undefined
   const lastAsked = before.filter((m) => m.role === 'you').at(-1)?.at ?? ''
   return {
-    upTo: open.at(-1)?.id ?? 0,
+    upTo: all.filter((m) => !m.answered).at(-1)?.id ?? 0,
+    waiting: open.length > 0,
     prompt: [
       spec && (!hasSession || spec.at > lastAsked) ? `The spec as it is now:\n${spec.text}` : '',
       !hasSession && transcript(before) ? `The discussion so far:\n${transcript(before)}\n\nWhat they say now:` : '',
+      // A new session was never told about the pull request.
+      newsText(all) || (!hasSession && pr ? `Pull request #${pr.number} of this discussion is ${pr.state}.` : ''),
       note ? prompts.text(own, note) : '',
       open.map((m) => m.text).join('\n\n'),
     ].filter(Boolean).join('\n\n') || prompts.text(own, 'discussion-continue'),
@@ -242,6 +256,8 @@ async function answer(id: number, note?: Note): Promise<void> {
   patch(id, { status: 'running', limit_until: null })
   try {
     await stopChecks(id)
+    // It may have been merged on GitHub a moment ago. A slow GitHub doesn't hold up the answer.
+    await Promise.race([checkPr(row(id)), sleep(3000, undefined, { ref: false })])
     const cwd = await ensureWorktree(id)
     await schedule({
       priority: 'discussion', provider: row(id).agent,
@@ -292,7 +308,7 @@ async function answer(id: number, note?: Note): Promise<void> {
     usage.succeeded(row(id).agent)
     db.run('UPDATE discussion_messages SET answered = 1 WHERE discussion_id = ? AND id <= ?', id, me.upTo)
     // A message that came in just as the agent finished gets its own answer.
-    if (promptFor(id, true).upTo) again = true
+    if (promptFor(id, true).waiting) again = true
     else patch(id, { status: 'idle' })
   } catch (e) {
     if (!mine()) return
@@ -434,7 +450,8 @@ export async function send(id: number, input: unknown, images?: unknown): Promis
   const turn = turns.get(id)
   if (turn?.started) {
     // When the reply just ended, answer() finds the message and starts the next one.
-    if (talks[r.agent].steer(id, text)) turn.upTo = msg
+    const news = newsText(messages(id).filter((m) => m.id > turn.upTo))
+    if (talks[r.agent].steer(id, news ? `${news}\n\n${text}` : text)) turn.upTo = msg
   } else if (!turn && r.status !== 'waiting_limit') void answer(id)
   return toDiscussion(row(id))
 }
@@ -448,7 +465,8 @@ export function stop(id: number): Discussion {
   turn?.abort.abort()
   saveCutOff(id)
   stopHelpers(id)
-  db.run('UPDATE discussion_messages SET answered = 1 WHERE discussion_id = ?', id)
+  // News it was not told yet is kept for the next message.
+  db.run("UPDATE discussion_messages SET answered = 1 WHERE discussion_id = ? AND (role = 'you' OR id <= ?)", id, turn?.upTo ?? 0)
   add(id, 'note', 'You stopped the agent')
   patch(id, { status: 'idle', limit_until: null })
   return toDiscussion(row(id))
@@ -518,7 +536,7 @@ export function openPull(id: number, input: Partial<HandoffDraft>): Promise<Disc
     const pr = await pushAndOpenPull(repo, { branch: r.branch!, base: r.base, title: d.title, 
       body: prompts.text(prompts.read(repo.path).set, 'pull-request-discussion', { about: d.body, title: d.title }) })
     const rv = await review.openReview({ repo: repo.path, base: r.base, head: r.branch!, pr: { number: pr.number, url: pr.url, title: pr.title, body: pr.body } })
-    add(id, 'note', updating ? `Updated PR #${pr.number}` : `Opened PR #${pr.number}`)
+    addNews(id, updating ? `Updated PR #${pr.number}` : `Opened PR #${pr.number}`)
     patch(id, { pr_number: pr.number, pr_url: pr.url, pr_state: 'open', pushed_sha: sha, review_key: rv.key })
     void runChecks(id)
     return detail(id)
@@ -593,26 +611,28 @@ export function merge(id: number): Promise<DiscussionDetail> {
 
 async function merged(id: number) {
   const r = row(id)
-  add(id, 'note', `Merged PR #${r.pr_number}`)
+  addNews(id, `Merged PR #${r.pr_number}`)
   patch(id, { pr_state: 'merged' })
   await connect.refresh(repos.byId(r.repo_id), r.base)
 }
 
 /** Notice pull requests merged or closed on GitHub. */
 export async function pollMerged() {
-  for (const r of db.all<Row>("SELECT * FROM discussions WHERE pr_state = 'open'")) {
-    if (busy.has(r.id)) continue
-    // It may have been merged here, or deleted, while GitHub answered.
-    const stillOpen = () => db.get<Row>('SELECT * FROM discussions WHERE id = ?', r.id)?.pr_state === 'open'
-    await checkPull(r.repo_id, r.pr_number!, {
-      merged: () => stillOpen() && merged(r.id),
-      closed: () => {
-        if (!stillOpen()) return
-        add(r.id, 'note', `PR #${r.pr_number} was closed on GitHub`)
-        patch(r.id, { pr_state: 'closed' })
-      },
-    })
-  }
+  for (const r of db.all<Row>("SELECT * FROM discussions WHERE pr_state = 'open'")) await checkPr(r)
+}
+
+async function checkPr(r: Row) {
+  if (r.pr_state !== 'open' || busy.has(r.id)) return
+  // It may have been merged here, or deleted, while GitHub answered.
+  const stillOpen = () => db.get<Row>('SELECT * FROM discussions WHERE id = ?', r.id)?.pr_state === 'open'
+  await checkPull(r.repo_id, r.pr_number!, {
+    merged: () => stillOpen() && merged(r.id),
+    closed: () => {
+      if (!stillOpen()) return
+      addNews(r.id, `PR #${r.pr_number} was closed on GitHub`)
+      patch(r.id, { pr_state: 'closed' })
+    },
+  })
 }
 
 // Request changes on the review goes to the agent, like on a task.
