@@ -65,7 +65,11 @@ export function useDiscussion(id: () => number) {
       return !error.value
     },
     /** From the next answer on; '' = the default. */
-    setModel: (model: string, effort: string) => act(() => patchJson(base(), { model, effort })),
+    setModel(model: string, effort: string) {
+      // At once, so an effort picked right after the model doesn't send the old model back.
+      if (discussion.value) Object.assign(discussion.value, { model, effort })
+      return act(() => patchJson(base(), { model, effort }))
+    },
     stop: () => act(() => postJson(`${base()}/stop`)),
     resume: () => act(() => postJson(`${base()}/continue`)),
     recheck: () => act(() => postJson(`${base()}/checks`)),

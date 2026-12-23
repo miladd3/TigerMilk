@@ -76,6 +76,7 @@ test('stop, redirect, make a task, delete', async ({ page }, info) => {
   // A picked model stays, and the reply says what it took.
   await page.getByLabel('Model', { exact: true }).selectOption({ label: 'Opus 5.5' })
   await page.getByLabel('Effort').selectOption('low')
+  await expect(page.getByLabel('Model', { exact: true })).toHaveValue('claude opus')
   await expect(page.getByText(/^Worked for \d+s · 150 tokens · /)).toBeVisible()
   await expect(page.getByText('4% context')).toBeVisible()
 
@@ -108,5 +109,16 @@ test('stop, redirect, make a task, delete', async ({ page }, info) => {
   await page.getByRole('button', { name: 'Delete' }).click()
   await page.getByRole('button', { name: 'Yes' }).click()
   await expect(page).toHaveURL(/\/discussions$/)
+
+  // The next discussion starts with the last pick, also after a visit to another page.
+  await page.getByLabel('Model', { exact: true }).selectOption({ label: 'Haiku 4.5' })
+  await page.getByRole('link', { name: 'Home', exact: true }).last().click()
+  await page.getByRole('link', { name: 'Discussions' }).click()
+  await expect(page.getByLabel('Model', { exact: true })).toHaveValue('claude haiku')
+  await page.getByLabel('Model', { exact: true }).selectOption({ label: 'Opus 5.5' })
+  await page.getByLabel('Effort').selectOption('high')
+  await page.reload()
+  await expect(page.getByLabel('Model', { exact: true })).toHaveValue('claude opus')
+  await expect(page.getByLabel('Effort')).toHaveValue('high')
   await expect(page.getByText('Look around [fake:slow]')).toHaveCount(0)
 })

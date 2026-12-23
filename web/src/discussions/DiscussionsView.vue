@@ -3,12 +3,13 @@ import { onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AppBar from '@/shared/AppBar.vue'
 import MessageBox from '@/shared/MessageBox.vue'
-import ModelPicker, { type Pick } from './ModelPicker.vue'
+import ModelPicker from './ModelPicker.vue'
 import QuietSelect from '@/shared/QuietSelect.vue'
 import { useBusy } from '@/shared/useBusy'
 import { useDiscussions } from './useDiscussions'
 import { useRepos } from '@/repos/useRepos'
 import { useModels } from './useModels'
+import { lastPick, type Pick } from './pick'
 import { ago, clock } from '@/shared/format'
 import type { Discussion } from '@shared/types'
 
@@ -20,10 +21,12 @@ const { busy, error, run } = useBusy()
 const reposLoaded = ref(false)
 
 const models = useModels(() => current.value?.id)
-const pick = ref<Pick>({ agent: 'claude', model: '', effort: '' })
-// Start with an agent that is signed in.
+const pick = ref<Pick>(lastPick())
+// The last pick stays, as long as that agent is signed in and still has the model.
 watch(models, (m) => {
-  if (m.length && !m.some((a) => a.agent === pick.value.agent)) pick.value = { agent: m[0].agent, model: '', effort: '' }
+  if (!m.length) return
+  const agent = m.find((a) => a.agent === pick.value.agent)
+  if (!agent || (pick.value.model && !agent.models.some((x) => x.value === pick.value.model))) pick.value = { agent: (agent ?? m[0]).agent, model: '', effort: '' }
 })
 
 const start = (text: string, done: () => void, images: string[]) => run(async () => {
