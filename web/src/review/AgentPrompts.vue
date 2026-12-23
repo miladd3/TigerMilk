@@ -55,7 +55,7 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
       </div>
       <p class="agent-prompts-note">{{ review.promptSource === 'task'
         ? 'From this task: its text, and what you asked for since.'
-        : `From the ${agentsOf(review.prompts)} session logs on the computer Factory runs on. Only the agent of this review gets them.` }}</p>
+        : `From the ${agentsOf(review.prompts)} session logs on the computer Tigermilk runs on. Only the agent of this review gets them.` }}</p>
     </div>
   </section>
 </template>

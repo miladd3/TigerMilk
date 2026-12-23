@@ -71,7 +71,7 @@ route('GET', '/api/reviews/:key/comments', (p) => review.listComments(p.key))
 route('POST', '/api/reviews/:key/comments', (p, _, b) => review.addComment(p.key, b))
 route('DELETE', '/api/reviews/:key/comments/:id', (p) => (review.deleteComment(p.key, int(p.id)), { ok: true }))
 
-// repos and factory.yaml
+// repos and tigermilk.yaml
 route('GET', '/api/repos', () => repos.list())
 route('POST', '/api/repos', (_, __, b) => repos.add(b))
 route('PATCH', '/api/repos/:id', (p, _, b) => repos.update(int(p.id), b))
@@ -143,7 +143,7 @@ route('POST', '/api/repos/clone', (_, __, b) => connect.clone(b.slug))
 
 route('GET', '/api/usage', () => usageReport())
 
-// a new version of Factory itself
+// a new version of Tigermilk itself
 route('GET', '/api/update', () => update.state())
 route('POST', '/api/update', () => update.start())
 
@@ -204,11 +204,11 @@ const HOST_OK = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|\d+\.\d+\.\d+\.\d+|\[[0-
  * Cross-site protection. Writes must be JSON (a cross-site form or text/plain POST can't send that without a
  * CORS preflight, which we never answer), and a browser Origin must match the Host. Without a password, only
  * host names that DNS rebinding can't spoof are accepted: IP addresses, localhost, Tailscale names and
- * FACTORY_ALLOWED_HOSTS. "Origin: null" is a sandboxed page, such as an HTML card an agent wrote: never let it in.
+ * TIGERMILK_ALLOWED_HOSTS. "Origin: null" is a sandboxed page, such as an HTML card an agent wrote: never let it in.
  */
 function crossSiteProblem(req: IncomingMessage): string | null {
   const host = (req.headers.host ?? '').replace(/:\d+$/, '')
-  if (!auth.required() && !HOST_OK.test(host) && !env.allowedHosts.includes(host.toLowerCase())) return `host ${host} not allowed (set FACTORY_PASSWORD or FACTORY_ALLOWED_HOSTS)`
+  if (!auth.required() && !HOST_OK.test(host) && !env.allowedHosts.includes(host.toLowerCase())) return `host ${host} not allowed (set TIGERMILK_PASSWORD or TIGERMILK_ALLOWED_HOSTS)`
   const origin = req.headers.origin
   if (origin === 'null') return 'cross-site request refused'
   if (origin) {

@@ -1,4 +1,4 @@
-// Factory notices a new version of itself and runs its installer.
+// Tigermilk notices a new version of itself and runs its installer.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -9,7 +9,7 @@ import { startFakeGitHub } from '../fakes/fake-github.ts'
 const stops: (() => Promise<void>)[] = []
 after(() => Promise.all(stops.map((stop) => stop())))
 
-// Factory's repository on GitHub: the version that runs, then a branch merged on top of it.
+// Tigermilk's repository on GitHub: the version that runs, then a branch merged on top of it.
 const src = makeRepo({ 'install.sh': '# old installer\n' })
 const old = git(src, 'rev-parse', 'HEAD')
 git(src, 'checkout', '-q', '-b', 'work')
@@ -18,18 +18,18 @@ git(src, 'commit', '-q', '-am', 'Add a thing\n\nMore about it')
 git(src, 'checkout', '-q', 'main')
 git(src, 'merge', '-q', '--no-ff', '-m', 'Merge pull request #1', 'work')
 const newest = git(src, 'rev-parse', 'HEAD')
-const gh = await startFakeGitHub({ repos: { 'miladd3/factory': addOrigin(src) }, token: 'secret-token' })
+const gh = await startFakeGitHub({ repos: { 'miladd3/tigermilk': addOrigin(src) }, token: 'secret-token' })
 stops.push(gh.close)
 
 async function server(env: Record<string, string>): Promise<TestServer> {
-  const s = await startServer({ FACTORY_GITHUB_API: gh.url, GITHUB_TOKEN: 'secret-token', FACTORY_VERSION: old, FACTORY_INSTALL: 'native', ...env })
+  const s = await startServer({ TIGERMILK_GITHUB_API: gh.url, GITHUB_TOKEN: 'secret-token', TIGERMILK_VERSION: old, TIGERMILK_INSTALL: 'native', ...env })
   stops.push(s.stop)
   return s
 }
 
 /** A folder with a systemd-run that keeps its arguments and environment, then runs `then`. */
 function fakeSystemd(then: string) {
-  const dir = tmp('factory-systemd-')
+  const dir = tmp('tigermilk-systemd-')
   writeFileSync(join(dir, 'systemd-run'), `#!/bin/sh\nenv >'${dir}/env'\nprintf '%s\\n' "$@" >'${dir}/args'\n${then}\n`, { mode: 0o755 })
   return { dir, PATH: `${dir}:${process.env.PATH}`, args: () => readFileSync(join(dir, 'args'), 'utf8').trim().split('\n') }
 }
@@ -45,22 +45,22 @@ test('a new version is offered with what changed, and without sending the token'
 })
 
 test('nothing is offered when up to date, in a checkout, or when GitHub does not answer', async () => {
-  assert.equal((await (await server({ FACTORY_VERSION: newest })).api('GET', '/api/update')).latest, null)
-  const checkout = await server({ FACTORY_VERSION: '', FACTORY_INSTALL: '' })
+  assert.equal((await (await server({ TIGERMILK_VERSION: newest })).api('GET', '/api/update')).latest, null)
+  const checkout = await server({ TIGERMILK_VERSION: '', TIGERMILK_INSTALL: '' })
   assert.equal((await checkout.api('GET', '/api/update')).latest, null)
   assert.equal((await checkout.raw('POST', '/api/update')).status, 409)
-  assert.equal((await (await server({ FACTORY_GITHUB_API: 'http://127.0.0.1:1' })).api('GET', '/api/update')).latest, null)
+  assert.equal((await (await server({ TIGERMILK_GITHUB_API: 'http://127.0.0.1:1' })).api('GET', '/api/update')).latest, null)
 })
 
 test('Docker shows the new version but cannot install it', async () => {
-  const s = await server({ FACTORY_INSTALL: 'docker' })
+  const s = await server({ TIGERMILK_INSTALL: 'docker' })
   const u = await s.api('GET', '/api/update')
   assert.equal(u.latest.sha, newest)
   assert.equal(u.canUpdate, false)
   assert.equal((await s.raw('POST', '/api/update')).status, 409)
 })
 
-test('the update runs the installer of the new version, outside Factory and without its secrets', async () => {
+test('the update runs the installer of the new version, outside Tigermilk and without its secrets', async () => {
   const systemd = fakeSystemd('sleep 30')
   const s = await server({ PATH: systemd.PATH })
   await s.api('GET', '/api/update')
@@ -68,7 +68,7 @@ test('the update runs the installer of the new version, outside Factory and with
   assert.equal((await s.api('POST', '/api/update')).updating, true, 'a second press changes nothing')
   await waitFor(() => existsSync(join(systemd.dir, 'args')) && systemd.args().includes('--native'))
   assert.ok(systemd.args().includes('--user'))
-  assert.ok(systemd.args().includes(`--setenv=FACTORY_REF=${newest}`))
+  assert.ok(systemd.args().includes(`--setenv=TIGERMILK_REF=${newest}`))
   assert.equal(readFileSync(join(s.dataDir, 'update.sh'), 'utf8').trim(), '# new installer')
   assert.ok(!readFileSync(join(systemd.dir, 'env'), 'utf8').includes('secret-token'))
 })

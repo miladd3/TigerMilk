@@ -35,20 +35,20 @@ test('a repo replaces a prompt; mistakes are reported and the default stays', ()
   const repo = mkdtempSync(join(tmpdir(), 'prompts-'))
   assert.deepEqual(read(repo), { set: none, problems: [] })
   writeFiles(repo, {
-    '.factory/prompts/why.md': 'Why {{file}}? {{diff}}\r\n',
-    '.factory/prompts/labels.md': 'A prompt Factory no longer has: {{symbols}}',
-    '.factory/prompts/ai-review.md': '{{spec}} {{dif}}',
-    '.factory/prompts/speck.md': 'x',
-    '.factory/prompts/README.md': 'ours',
-    '.factory/steps/a.md': 'Look.\n',
+    '.tigermilk/prompts/why.md': 'Why {{file}}? {{diff}}\r\n',
+    '.tigermilk/prompts/labels.md': 'A prompt Tigermilk no longer has: {{symbols}}',
+    '.tigermilk/prompts/ai-review.md': '{{spec}} {{dif}}',
+    '.tigermilk/prompts/speck.md': 'x',
+    '.tigermilk/prompts/README.md': 'ours',
+    '.tigermilk/steps/a.md': 'Look.\n',
     'CLAUDE.md': 'We use Vue.\n',
   })
   const outside = join(mkdtempSync(join(tmpdir(), 'outside-')), 'secret')
   writeFileSync(outside, 'secret')
-  symlinkSync(outside, join(repo, '.factory/prompts/discussion.md'))
+  symlinkSync(outside, join(repo, '.tigermilk/prompts/discussion.md'))
   const step = { name: 'a', after: 'implement', tools: 'read', on_fail: 'implement' } as const
   const { set, problems } = read(repo, {
-    steps: [{ ...step, prompt: '.factory/steps/a.md' }, { ...step, name: 'b', prompt: '.factory/steps/b.md' }],
+    steps: [{ ...step, prompt: '.tigermilk/steps/a.md' }, { ...step, name: 'b', prompt: '.tigermilk/steps/b.md' }],
     instructions: ['CLAUDE.md', 'docs/none.md'],
   })
   assert.deepEqual(set, { own: { why: 'Why {{file}}? {{diff}}\n' }, steps: { a: 'Look.' }, instructions: 'CLAUDE.md:\nWe use Vue.' })
@@ -59,7 +59,7 @@ test('a repo replaces a prompt; mistakes are reported and the default stays', ()
   assert.match(all, /ai-review\.md: \{\{dif\}\} is not a name this prompt knows \(spec, diff\)/)
   assert.match(all, /speck\.md: there is no prompt with this name/)
   assert.match(all, /discussion\.md: can't be read/)
-  assert.match(all, /steps\.b: \.factory\/steps\/b\.md does not exist/)
+  assert.match(all, /steps\.b: \.tigermilk\/steps\/b\.md does not exist/)
   assert.match(all, /instructions: docs\/none\.md does not exist/)
   assert.equal(problems.length, 7)
 })

@@ -22,8 +22,8 @@ const submit = () => run(async () => {
 <template>
   <main class="login-view">
     <form class="login-view-form" @submit.prevent="submit">
-      <span class="login-view-logo" aria-hidden="true">F</span>
-      <h1 class="login-view-title">Factory</h1>
+      <span class="login-view-logo" aria-hidden="true">T</span>
+      <h1 class="login-view-title">Tigermilk</h1>
       <TextField v-model="password" label="Password" type="password" autocomplete="current-password" required autofocus />
       <p v-if="error" class="login-view-error" role="alert">{{ error }}</p>
       <BaseButton type="submit" variant="primary" class="login-view-submit" :disabled="busy || !password">Sign in</BaseButton>

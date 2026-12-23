@@ -5,7 +5,7 @@ import { safeEnv } from './childenv.ts'
 import type { VerifyResult } from '../../shared/types.ts'
 
 /**
- * The command runs agent-written code, so it gets no Factory secrets, and it runs in its own
+ * The command runs agent-written code, so it gets no Tigermilk secrets, and it runs in its own
  * process group: a timeout or a cancel kills everything it started (test runners, servers), not just `sh`.
  */
 function sh(cmd: string, cwd: string, signal: AbortSignal, timeout: number): Promise<VerifyResult> {

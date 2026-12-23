@@ -22,7 +22,7 @@ importance:
   - default: boring
   - ai_flags: true
 gates: { spec_approval: false, code_review: important_only, merge: human }
-git: { host: none, branch_prefix: factory/ }
+git: { host: none, branch_prefix: tigermilk/ }
 ${extra}`
 const task = (s: TestServer, id: number) => s.api<TaskDetail>('GET', `/api/tasks/${id}`)
 const until = (s: TestServer, id: number, state: string) =>
@@ -46,7 +46,7 @@ test('malformed URLs and directory paths do not crash the server', async () => {
 test('cross-site requests are refused: non-JSON writes, foreign Origin, unknown Host without a password', async () => {
   const s = await server()
   const repo = makeShop()
-  const body = JSON.stringify({ repo, base: 'main', head: 'factory/retry-charges' })
+  const body = JSON.stringify({ repo, base: 'main', head: 'tigermilk/retry-charges' })
   const plain = await fetch(`${s.url}/api/reviews`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body })
   assert.equal(plain.status, 403)
   const foreign = await fetch(`${s.url}/api/reviews`, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://evil.example' }, body })
@@ -59,7 +59,7 @@ test('cross-site requests are refused: non-JSON writes, foreign Origin, unknown 
 
 test('an out-of-date review of a task cannot approve the newer code', async () => {
   const s = await server()
-  const repo = makeRepo({ 'factory.yaml': YAML(), 'src/a.ts': 'export const a = 1\n' })
+  const repo = makeRepo({ 'tigermilk.yaml': YAML(), 'src/a.ts': 'export const a = 1\n' })
   const { id: repoId } = await s.api('POST', '/api/repos', { path: repo })
   const t = await s.api<Task>('POST', '/api/tasks', { repoId, title: 'Two versions', start: true })
   const v1 = (await until(s, t.id, 'awaiting_review')).reviewKey!
@@ -77,7 +77,7 @@ test('an out-of-date review of a task cannot approve the newer code', async () =
 
 test('spec decisions are validated before anything is recorded', async () => {
   const s = await server()
-  const repo = makeRepo({ 'factory.yaml': YAML().replace('spec_approval: false', 'spec_approval: true'), 'src/a.ts': 'export const a = 1\n' })
+  const repo = makeRepo({ 'tigermilk.yaml': YAML().replace('spec_approval: false', 'spec_approval: true'), 'src/a.ts': 'export const a = 1\n' })
   const { id: repoId } = await s.api('POST', '/api/repos', { path: repo })
   const t = await s.api<Task>('POST', '/api/tasks', { repoId, title: 'Spec', start: true })
   await until(s, t.id, 'awaiting_spec_approval')
@@ -86,34 +86,34 @@ test('spec decisions are validated before anything is recorded', async () => {
   assert.deepEqual((await task(s, t.id)).approvals, [])
 })
 
-test('a factory.yaml with problems blocks starting a task', async () => {
+test('a tigermilk.yaml with problems blocks starting a task', async () => {
   const s = await server()
-  const repo = makeRepo({ 'factory.yaml': YAML('verify:\n  commands: "npm test"\n'), 'src/a.ts': 'x\n' })
+  const repo = makeRepo({ 'tigermilk.yaml': YAML('verify:\n  commands: "npm test"\n'), 'src/a.ts': 'x\n' })
   const { id: repoId } = await s.api('POST', '/api/repos', { path: repo })
   const res = await s.raw('POST', '/api/tasks', { repoId, title: 'Bad config', start: true })
   assert.equal(res.status, 400)
   assert.match(res.body.error, /verify.commands/)
 })
 
-test('agents and verify commands never see Factory secrets', async () => {
-  const s = await server({ GITHUB_TOKEN: 'ghp_secret_value', FACTORY_PASSWORD: 'pw', FACTORY_ANTHROPIC_API_KEY: 'sk-secret' })
+test('agents and verify commands never see Tigermilk secrets', async () => {
+  const s = await server({ GITHUB_TOKEN: 'ghp_secret_value', TIGERMILK_PASSWORD: 'pw', TIGERMILK_ANTHROPIC_API_KEY: 'sk-secret' })
   const auth = { authorization: `Basic ${Buffer.from('x:pw').toString('base64')}` }
   const call = async (method: string, path: string, body?: unknown) => {
     const r = await fetch(s.url + path, { method, headers: { ...auth, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
     return r.json()
   }
-  const repo = makeRepo({ 'factory.yaml': YAML('verify:\n  commands: ["env > env-dump.txt"]\n'), 'src/a.ts': 'x\n' })
+  const repo = makeRepo({ 'tigermilk.yaml': YAML('verify:\n  commands: ["env > env-dump.txt"]\n'), 'src/a.ts': 'x\n' })
   const { id: repoId } = await call('POST', '/api/repos', { path: repo })
   const t = await call('POST', '/api/tasks', { repoId, title: 'Leak?', start: true })
   const d = await waitFor(async () => { const x = await call('GET', `/api/tasks/${t.id}`); return x.state === 'awaiting_review' && x })
   const dump = readFileSync(join(d.worktree, 'env-dump.txt'), 'utf8')
-  assert.ok(!dump.includes('ghp_secret_value') && !dump.includes('sk-secret') && !/FACTORY_PASSWORD/.test(dump))
+  assert.ok(!dump.includes('ghp_secret_value') && !dump.includes('sk-secret') && !/TIGERMILK_PASSWORD/.test(dump))
   assert.ok(s.calls().every((c) => c.secretEnv.length === 0), JSON.stringify(s.calls().map((c) => c.secretEnv)))
 })
 
 test('verify timeout kills the whole process group', async () => {
-  const s = await server({ FACTORY_VERIFY_TIMEOUT_MS: '1500' })
-  const repo = makeRepo({ 'factory.yaml': YAML('limits: { max_retries: 0 }\nverify:\n  commands: ["sleep 30 & sleep 30; echo late"]\n'), 'src/a.ts': 'x\n' })
+  const s = await server({ TIGERMILK_VERIFY_TIMEOUT_MS: '1500' })
+  const repo = makeRepo({ 'tigermilk.yaml': YAML('limits: { max_retries: 0 }\nverify:\n  commands: ["sleep 30 & sleep 30; echo late"]\n'), 'src/a.ts': 'x\n' })
   const { id: repoId } = await s.api('POST', '/api/repos', { path: repo })
   const started = Date.now()
   const t = await s.api<Task>('POST', '/api/tasks', { repoId, title: 'Hangs', start: true })
@@ -123,18 +123,18 @@ test('verify timeout kills the whole process group', async () => {
 })
 
 test('a CLI that exits without reading its prompt does not crash the server', async () => {
-  const bin = join(tmp('factory-bin-'), 'claude')
+  const bin = join(tmp('tigermilk-bin-'), 'claude')
   writeFileSync(bin, '#!/bin/sh\nif [ "$1" = auth ]; then echo \'{"loggedIn":true}\'; exit 0; fi\nexit 1\n')
   chmodSync(bin, 0o755)
-  const s = await server({ FACTORY_CLAUDE_BIN: bin })
-  const r = await s.api<Review>('POST', '/api/reviews', { repo: makeShop(), base: 'main', head: 'factory/retry-charges' })
+  const s = await server({ TIGERMILK_CLAUDE_BIN: bin })
+  const r = await s.api<Review>('POST', '/api/reviews', { repo: makeShop(), base: 'main', head: 'tigermilk/retry-charges' })
   await waitFor(async () => (await s.api<Review>('GET', `/api/reviews/${r.key}`)).aiStatus === 'error')
   assert.equal(s.proc.exitCode, null, 'server still running')
 })
 
 test('two questions on one Ask thread at once keep both answers', async () => {
   const s = await server()
-  const r = await s.api<Review>('POST', '/api/reviews', { repo: makeShop(), base: 'main', head: 'factory/retry-charges' })
+  const r = await s.api<Review>('POST', '/api/reviews', { repo: makeShop(), base: 'main', head: 'tigermilk/retry-charges' })
   const first = await s.api<AskThread>('POST', `/api/reviews/${r.key}/ask`, { file: 'src/billing/charge.ts', symbol: 'chargeCard', question: 'Q0' })
   await Promise.all(['Q1', 'Q2'].map((q) => s.api('POST', `/api/reviews/${r.key}/ask`, { threadId: first.id, file: 'src/billing/charge.ts', symbol: 'chargeCard', question: q })))
   const [thread] = await s.api<AskThread[]>('GET', `/api/reviews/${r.key}/threads`)
@@ -143,12 +143,12 @@ test('two questions on one Ask thread at once keep both answers', async () => {
 })
 
 test('a PR closed on GitHub without merging fails the task visibly', async () => {
-  const repo = makeRepo({ 'factory.yaml': YAML().replace('host: none', 'host: github').replace('code_review: important_only', 'code_review: off'), 'src/a.ts': 'x\n' })
+  const repo = makeRepo({ 'tigermilk.yaml': YAML().replace('host: none', 'host: github').replace('code_review: important_only', 'code_review: off'), 'src/a.ts': 'x\n' })
   const bare = addOrigin(repo)
   git(repo, 'push', '-q', 'origin', 'main')
   const gh = await startFakeGitHub({ repos: { 'me/r': bare }, token: 't' })
   after(() => gh.close())
-  const s = await server({ FACTORY_GITHUB_API: gh.url, GITHUB_TOKEN: 't', FACTORY_PR_POLL_MS: '2000' })
+  const s = await server({ TIGERMILK_GITHUB_API: gh.url, GITHUB_TOKEN: 't', TIGERMILK_PR_POLL_MS: '2000' })
   const { id: repoId } = await s.api('POST', '/api/repos', { path: repo })
   await s.api('PATCH', `/api/repos/${repoId}`, { github: 'me/r' })
   const t = await s.api<Task>('POST', '/api/tasks', { repoId, title: 'Closed', start: true })
@@ -162,7 +162,7 @@ test('a PR closed on GitHub without merging fails the task visibly', async () =>
 
 test('deleting a task removes its branch, and ids are not reused', async () => {
   const s = await server()
-  const repo = makeRepo({ 'factory.yaml': YAML(), 'src/a.ts': 'x\n' })
+  const repo = makeRepo({ 'tigermilk.yaml': YAML(), 'src/a.ts': 'x\n' })
   const { id: repoId } = await s.api('POST', '/api/repos', { path: repo })
   const t = await s.api<Task>('POST', '/api/tasks', { repoId, title: 'Same title', start: true })
   const d = await until(s, t.id, 'awaiting_review')
@@ -176,7 +176,7 @@ test('deleting a task removes its branch, and ids are not reused', async () => {
 test('an agent that answers but leaves a command running does not hold the task', async () => {
   const s = await server()
   s.script([{ kind: 'implement', action: 'linger' }])
-  const repo = makeRepo({ 'factory.yaml': YAML(), 'src/a.ts': 'x\n' })
+  const repo = makeRepo({ 'tigermilk.yaml': YAML(), 'src/a.ts': 'x\n' })
   const { id: repoId } = await s.api('POST', '/api/repos', { path: repo })
   const t = await s.api<Task>('POST', '/api/tasks', { repoId, title: 'Forgets a background job', start: true })
   await until(s, t.id, 'awaiting_review')
@@ -188,7 +188,7 @@ test('an agent that answers but leaves a command running does not hold the task'
 test('a running task says when its agent last did something', async () => {
   const s = await server()
   s.script([{ kind: 'implement', sleepMs: 3000 }])
-  const repo = makeRepo({ 'factory.yaml': YAML(), 'src/a.ts': 'x\n' })
+  const repo = makeRepo({ 'tigermilk.yaml': YAML(), 'src/a.ts': 'x\n' })
   const { id: repoId } = await s.api('POST', '/api/repos', { path: repo })
   const t = await s.api<Task>('POST', '/api/tasks', { repoId, title: 'Slow one', start: true })
   const run = await waitFor(async () => (await task(s, t.id)).runs.find((r) => r.stage === 'implement' && r.status === 'running'))

@@ -3,7 +3,7 @@ import { getJson, postJson } from '@/shared/http'
 import type { Repo } from '@shared/types'
 
 const repos = ref<Repo[]>([])
-const STORAGE_KEY = 'factory.repo'
+const STORAGE_KEY = 'tigermilk.repo'
 const currentId = ref<number | null>(Number(localStorage.getItem(STORAGE_KEY)) || null)
 
 /** Registered repos and the chosen one (remembered in this browser). */

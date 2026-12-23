@@ -8,7 +8,7 @@ import { env } from '../shared/env.ts'
 import { HttpError } from '../repos/repos.ts'
 import type { NewVersion, UpdateState } from '../../shared/types.ts'
 
-const REPO = 'miladd3/factory'
+const REPO = 'miladd3/tigermilk'
 /** GitHub allows 60 questions an hour without a token. */
 const CHECK_EVERY_MS = 3 * 60_000
 /** The commit being installed on the first line, then what install.sh printed. Read again after the restart. */
@@ -19,9 +19,9 @@ let latest: NewVersion | null = null
 let checkedAt = 0
 let updating = false
 
-/** Without a token: Factory's repository is public, and the saved token may not cover it. */
+/** Without a token: Tigermilk's repository is public, and the saved token may not cover it. */
 async function github(path: string, accept = 'application/vnd.github+json') {
-  const res = await fetch(`${env.github.api}/repos/${REPO}${path}`, { headers: { accept, 'user-agent': 'factory' }, signal: AbortSignal.timeout(10_000) })
+  const res = await fetch(`${env.github.api}/repos/${REPO}${path}`, { headers: { accept, 'user-agent': 'tigermilk' }, signal: AbortSignal.timeout(10_000) })
   if (!res.ok) throw new HttpError(502, `GitHub ${path}: ${res.status}`)
   return res
 }
@@ -60,7 +60,7 @@ export async function state(): Promise<UpdateState> {
 }
 
 export async function start(): Promise<UpdateState> {
-  if (env.install !== 'native') throw new HttpError(409, 'Factory can only update itself when it was installed with --native.')
+  if (env.install !== 'native') throw new HttpError(409, 'Tigermilk can only update itself when it was installed with --native.')
   if (!latest) throw new HttpError(409, 'There is no new version.')
   if (!updating) {
     updating = true
@@ -77,17 +77,17 @@ export async function start(): Promise<UpdateState> {
   return state()
 }
 
-/** In a systemd unit of its own, because install.sh restarts Factory, and that kills Factory's own children. */
+/** In a systemd unit of its own, because install.sh restarts Tigermilk, and that kills Tigermilk's own children. */
 function install(sha: string) {
   execFile('systemd-run', [
-    '--user', '--unit=factory-update', '--collect', '--wait', '--quiet',
+    '--user', '--unit=tigermilk-update', '--collect', '--wait', '--quiet',
     `--property=StandardOutput=append:${LOG}`, `--property=StandardError=append:${LOG}`,
-    // Same folders and tools as the install that runs now: this file is in <data home>/factory/app/server/update.
+    // Same folders and tools as the install that runs now: this file is in <data home>/tigermilk/app/server/update.
     `--setenv=XDG_DATA_HOME=${resolve(import.meta.dirname, '../../../..')}`, `--setenv=PATH=${process.env.PATH}`,
-    `--setenv=FACTORY_REF=${sha}`,
+    `--setenv=TIGERMILK_REF=${sha}`,
     'sh', SCRIPT, '--native',
   ], { env: safeEnv() }, (error, _, stderr) => {
-    // Only reached when the update failed: a good one has restarted Factory by now.
+    // Only reached when the update failed: a good one has restarted Tigermilk by now.
     updating = false
     if (!lastError()) appendFileSync(LOG, `✗ ${stderr.trim() || error?.message.split('\n')[0] || 'The update stopped early.'}\n`)
   })

@@ -1,3 +1,3 @@
 {{about}}
 
-Opened by Factory (task #{{id}}) after human review.
+Opened by Tigermilk (task #{{id}}) after human review.

@@ -9,7 +9,7 @@ const WEB = ['WebSearch', 'WebFetch']
 /** These can't change anything. */
 export const SAFE_TOOLS = [...READ, ...WEB]
 export const ALL_TOOLS = [...READ, 'Edit', 'Write', 'Bash', ...WEB]
-/** What Claude may use when factory.yaml doesn't say. Helpers get no tool that writes or runs anything, so they can't get in each other's way. */
+/** What Claude may use when tigermilk.yaml doesn't say. Helpers get no tool that writes or runs anything, so they can't get in each other's way. */
 export const TOOLS = { none: [] as string[], read: READ, edit: [...READ, 'Edit', 'Write', 'Bash'], discuss: ALL_TOOLS, helper: SAFE_TOOLS }
 
 export interface AgentRequest {
@@ -17,12 +17,12 @@ export interface AgentRequest {
   cwd: string
   /** fast = the explanations on the review page; smart = everything else. */
   model?: 'fast' | 'smart'
-  /** The model factory.yaml names; wins over `model`. */
+  /** The model tigermilk.yaml names; wins over `model`. */
   modelName?: string
   /** How hard it thinks. */
   effort?: string
   tools: ToolMode
-  /** The tools of that mode by name, from factory.yaml. Only Claude has them: Codex has a sandbox. */
+  /** The tools of that mode by name, from tigermilk.yaml. Only Claude has them: Codex has a sandbox. */
   toolNames?: string[]
   /** JSON schema the final answer must follow. */
   schema?: object

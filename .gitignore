@@ -2,6 +2,7 @@ node_modules/
 web/dist/
 web/.vite/
 data/
+tigermilk.env
 factory.env
 test-results/
 playwright-report/

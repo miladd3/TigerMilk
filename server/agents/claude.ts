@@ -194,7 +194,7 @@ export function createClaude(report: UsageReporter): Provider {
     },
 
     run<T>(req: AgentRequest): Promise<AgentResult<T>> {
-      // No Factory secrets in the agent's environment; plan runs never fall back to a key by accident.
+      // No Tigermilk secrets in the agent's environment; plan runs never fall back to a key by accident.
       const childEnv = safeEnv()
 
       return new Promise((resolve, reject) => {
@@ -225,7 +225,7 @@ export function createClaude(report: UsageReporter): Provider {
           answer.event(ev)
           // The answer is in. Don't wait on anything the agent left running in the background.
           if (ev.type === 'result') exitTimer ??= setTimeout(() => {
-            req.onLog?.('status', 'The agent answered but left something running; Factory stopped it')
+            req.onLog?.('status', 'The agent answered but left something running; Tigermilk stopped it')
             finish(null)
           }, EXIT_GRACE_MS)
         }

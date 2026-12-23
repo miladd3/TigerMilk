@@ -17,7 +17,7 @@ const {
 const SOURCE: Record<string, string> = {
   worktree: 'Read from the working tree',
   head: 'Read from the last commit',
-  default: 'No factory.yaml found; showing defaults',
+  default: 'No tigermilk.yaml found; showing defaults',
 }
 const GIT_STATUS: Record<string, string> = {
   '': 'Committed',
@@ -91,7 +91,7 @@ const gitText = computed(() => {
 
         <section class="settings-view-section" aria-labelledby="settings-config-title">
           <header class="settings-view-section-header">
-            <h2 id="settings-config-title" class="settings-view-section-title settings-view-name">factory.yaml</h2>
+            <h2 id="settings-config-title" class="settings-view-section-title settings-view-name">{{ doc?.file ?? 'tigermilk.yaml' }}</h2>
           </header>
 
           <div class="settings-view-section-body">

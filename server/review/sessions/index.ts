@@ -1,4 +1,4 @@
-// Which prompt wrote which change, for code written outside Factory and in its discussions: read from the agents'
+// Which prompt wrote which change, for code written outside Tigermilk and in its discussions: read from the agents'
 // own session logs on this machine. No AI here: an edit the agent made is matched to the diff by its lines.
 //
 // One file per agent: claude.ts (Claude Code), codex.ts (Codex), copilot.ts (GitHub Copilot in VS Code and the

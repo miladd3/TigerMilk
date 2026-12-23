@@ -25,7 +25,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ toggleRun: [runId: number]; unlock: [path: string] }>()
 
-const who = (r: Run) => (r.noAgent ? 'factory' : r.agent)
+const who = (r: Run) => (r.noAgent ? 'tigermilk' : r.agent)
 function runStatus(r: Run): string {
   if (r.status === 'running') return 'working'
   if (r.status === 'queued') return r.attempt ? `retry ${r.attempt} queued` : 'queued'
@@ -126,7 +126,7 @@ function continues(i: number): boolean {
         <span class="task-thread-who">{{ continues(i) ? '' : who(it.run) }}</span>
         <div v-if="it.event.kind === 'locked'" class="task-thread-locked" role="status">
           <p class="task-thread-text">
-            The agent changed {{ it.event.text.split('\n').length === 1 ? 'a path' : 'paths' }} you locked. Factory put
+            The agent changed {{ it.event.text.split('\n').length === 1 ? 'a path' : 'paths' }} you locked. Tigermilk put
             {{ it.event.text.split('\n').length === 1 ? 'it' : 'them' }} back and told the agent.
           </p>
           <ul class="task-thread-locked-list">

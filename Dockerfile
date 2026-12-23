@@ -1,13 +1,13 @@
-# One image: Factory server + UI, git, and the official claude and codex CLIs.
-# build-essential and python3 are for the projects agents work on; add more with your own `FROM factory` image.
-# The CLIs log in inside the container (their state lives in /data/home); Factory never reads their tokens.
+# One image: Tigermilk server + UI, git, and the official claude and codex CLIs.
+# build-essential and python3 are for the projects agents work on; add more with your own `FROM tigermilk` image.
+# The CLIs log in inside the container (their state lives in /data/home); Tigermilk never reads their tokens.
 
 FROM node:26-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 RUN npm ci --ignore-scripts
 COPY . .
-# optional: the Agent SDK brings a claude of its own (300 MB); Factory runs the installed one.
+# optional: the Agent SDK brings a claude of its own (300 MB); Tigermilk runs the installed one.
 RUN npx vite build web && npm prune --omit=dev --omit=optional --ignore-scripts
 
 FROM node:26-bookworm-slim
@@ -22,11 +22,11 @@ COPY --from=build /app/web/dist ./web/dist
 COPY package.json ./
 COPY server ./server
 COPY shared ./shared
-# FACTORY_SETUP: locked until the setup code is entered (or FACTORY_PASSWORD is given).
+# TIGERMILK_SETUP: locked until the setup code is entered (or TIGERMILK_PASSWORD is given).
 # The commit this image is built from, to notice newer ones. Last, because it changes with every build.
-ARG FACTORY_VERSION=
-ENV FACTORY_VERSION=$FACTORY_VERSION FACTORY_INSTALL=docker
-ENV FACTORY_SETUP=1 HOST=0.0.0.0 PORT=4317 FACTORY_DATA_DIR=/data HOME=/data/home NODE_ENV=production
+ARG TIGERMILK_VERSION=
+ENV TIGERMILK_VERSION=$TIGERMILK_VERSION TIGERMILK_INSTALL=docker
+ENV TIGERMILK_SETUP=1 HOST=0.0.0.0 PORT=4317 TIGERMILK_DATA_DIR=/data HOME=/data/home NODE_ENV=production
 RUN mkdir -p /data/home /repos && chown -R node:node /data /repos
 USER node
 VOLUME ["/data"]

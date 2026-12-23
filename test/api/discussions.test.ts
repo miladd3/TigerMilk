@@ -26,17 +26,17 @@ importance:
 gates: { spec_approval: true, code_review: important_only, merge: human }
 verify:
   commands: ["${verify}"]
-git: { host: ${host}, branch_prefix: factory/ }
+git: { host: ${host}, branch_prefix: tigermilk/ }
 `
 
 async function setup({ github = false, files = {} as Record<string, string>, extra = '', verify = 'test -f src/billing/charge.ts', env = {} as Record<string, string> } = {}) {
-  const repo = makeRepo({ 'factory.yaml': YAML(github ? 'github' : 'none', verify) + extra, 'src/billing/charge.ts': 'export function charge() {\n  return 1\n}\n', ...files })
+  const repo = makeRepo({ 'tigermilk.yaml': YAML(github ? 'github' : 'none', verify) + extra, 'src/billing/charge.ts': 'export function charge() {\n  return 1\n}\n', ...files })
   const bare = github ? addOrigin(repo) : ''
   if (github) {
     git(repo, 'push', '-q', 'origin', 'main')
     const gh = await startFakeGitHub({ repos: { 'me/shop': bare }, token: 'tok' })
     closers.push(() => gh.close())
-    env = { FACTORY_GITHUB_API: gh.url, GITHUB_TOKEN: 'tok', ...env }
+    env = { TIGERMILK_GITHUB_API: gh.url, GITHUB_TOKEN: 'tok', ...env }
   }
   const s = await startServer(env)
   servers.push(s)
@@ -307,7 +307,7 @@ test('waits for the plan limit and goes on; survives a restart and a lost sessio
   await say(s, id, 'Go deeper')
   await until(s, id, (d) => d.live.text)
   await s.stop()
-  const s2 = await startServer({ ...env, FACTORY_DATA_DIR: s.dataDir, FAKE_AGENT_DIR: s.agentDir })
+  const s2 = await startServer({ ...env, TIGERMILK_DATA_DIR: s.dataDir, FAKE_AGENT_DIR: s.agentDir })
   servers.push(s2)
   assert.equal((await get(s2, id)).status, 'interrupted')
   await s2.api('POST', `/api/discussions/${id}/continue`)
@@ -326,7 +326,7 @@ test('an agent error shows, and Continue tries again', async () => {
 })
 
 test('open a pull request: checks, review, changes, update, merge', async () => {
-  const { s, repo, bare, repoId, env } = await setup({ github: true, files: { '.factory/prompts/pull-request-discussion.md': '{{about}}\n\nOurs: {{title}}\n' } })
+  const { s, repo, bare, repoId, env } = await setup({ github: true, files: { '.tigermilk/prompts/pull-request-discussion.md': '{{about}}\n\nOurs: {{title}}\n' } })
   const { id } = await start(s, repoId, 'How do retries work?')
   await idle(s, id)
   const act = (what: string, body?: unknown) => s.raw('POST', `/api/discussions/${id}/${what}`, body)
@@ -342,7 +342,7 @@ test('open a pull request: checks, review, changes, update, merge', async () => 
   await s.api('POST', `/api/discussions/${id}/pr`, draft)
   d = await until(s, id, (x) => x.checks?.status === 'passed')
   assert.deepEqual([d.pr!.number, d.pr!.state, d.unpushed], [1, 'open', false])
-  const pull = await (await fetch(`${env.FACTORY_GITHUB_API}/repos/me/shop/pulls/1`, { headers: { authorization: 'Bearer tok' } })).json() as { body: string }
+  const pull = await (await fetch(`${env.TIGERMILK_GITHUB_API}/repos/me/shop/pulls/1`, { headers: { authorization: 'Bearer tok' } })).json() as { body: string }
   assert.equal(pull.body, `${draft.body}\n\nOurs: Retry failed charges`)
   assert.equal(git(repo, 'log', '-1', '--format=%s', d.branch!), 'Retry failed charges')
 
@@ -360,7 +360,7 @@ test('open a pull request: checks, review, changes, update, merge', async () => 
   assert.equal(d.pr!.number, 1, 'the same pull request')
   assert.equal(d.approval, undefined, 'new code, new review')
   await approve(s, d.reviewKey!)
-  writeFiles(repo, { 'factory.yaml': 'git: { merge_method: squash }\n' })
+  writeFiles(repo, { 'tigermilk.yaml': 'git: { merge_method: squash }\n' })
   await s.api('POST', `/api/discussions/${id}/merge`)
   d = await get(s, id)
   assert.equal(d.pr!.state, 'merged')
@@ -397,9 +397,9 @@ test('make a task: it runs in the pipeline and remembers where it came from', as
   assert.equal((await s.api<TaskDetail>('GET', `/api/tasks/${t.id}`)).discussionId, undefined)
 })
 
-test('factory.yaml sets the agent, model, effort, tools and helpers of a discussion; an edit counts from the next message', async () => {
+test('tigermilk.yaml sets the agent, model, effort, tools and helpers of a discussion; an edit counts from the next message', async () => {
   const { s, repo, repoId } = await setup({ files: { 'CLAUDE.md': 'We use Vue.\n' } })
-  const file = (rest: string) => writeFiles(repo, { 'factory.yaml': `version: 1\ngit: { host: none }\n${rest}` })
+  const file = (rest: string) => writeFiles(repo, { 'tigermilk.yaml': `version: 1\ngit: { host: none }\n${rest}` })
   file('agents: { default: codex, discussion: { use: claude, model: opus, effort: high } }\ntools: { discuss: [Read, Grep] }')
   const list = await s.api<AgentModels[]>('GET', `/api/repos/${repoId}/models`)
   assert.deepEqual([list[0].agent, list[0].default, list[0].effort], ['claude', 'opus', 'high'])

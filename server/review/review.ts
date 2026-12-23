@@ -21,7 +21,7 @@ import { schedule } from '../agents/queue.ts'
 import type { AgentRequest } from '../agents/types.ts'
 import type { GitHost } from '../shared/github.ts'
 import type {
-  AskTarget, AskThread, ChangedFile, Decision, FactoryConfig, FileNotes, FileView, Review, ReviewComment, ReviewRef,
+  AskTarget, AskThread, ChangedFile, Decision, TigermilkConfig, FileNotes, FileView, Review, ReviewComment, ReviewRef,
 } from '../../shared/types.ts'
 
 interface State extends Explained {
@@ -32,7 +32,7 @@ interface State extends Explained {
   pr?: { number: number; url: string }
   commits: Review['commits']
   files: Omit<ChangedFile, 'class' | 'classSource' | 'reviewed' | 'summary' | 'aiReason' | 'blockCount'>[]
-  cfg: FactoryConfig
+  cfg: TigermilkConfig
   index: SymbolIndex
   aiStatus: Review['aiStatus']
   aiError?: string
@@ -208,20 +208,20 @@ async function build(row: ReviewRow): Promise<State> {
   return st
 }
 
-const ruledImportant = (path: string, cfg: FactoryConfig) => {
+const ruledImportant = (path: string, cfg: TigermilkConfig) => {
   const rule = classify(path, cfg)
   return rule.source === 'rule' && rule.class === 'important'
 }
 
 // ---------------------------------------------------------------- read
 
-function mustReview(f: ChangedFile, gate: FactoryConfig['gates']['code_review']): boolean {
+function mustReview(f: ChangedFile, gate: TigermilkConfig['gates']['code_review']): boolean {
   return gate === 'all' || (gate === 'important_only' && f.class === 'important')
 }
 
 export async function getReview(key: string): Promise<Review> {
   const st = await state(key)
-  // factory.yaml may have been edited since the review was built: classify with the current rules.
+  // tigermilk.yaml may have been edited since the review was built: classify with the current rules.
   st.cfg = await repos.config(st.ref.repo)
   return assemble(st)
 }

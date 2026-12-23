@@ -9,13 +9,13 @@ export function useCardFrame(frame: Ref<HTMLIFrameElement | undefined>, opts: { 
 
   function onMessage(e: MessageEvent) {
     if (!frame.value || e.source !== frame.value.contentWindow) return
-    const d = e.data as { factoryCard?: unknown; height?: unknown; url?: unknown } | null
-    if (d?.factoryCard === 'height' && typeof d.height === 'number' && Number.isFinite(d.height)) {
+    const d = e.data as { tigermilkCard?: unknown; height?: unknown; url?: unknown } | null
+    if (d?.tigermilkCard === 'height' && typeof d.height === 'number' && Number.isFinite(d.height)) {
       height.value = follow(d.height, e.timeStamp)
-    } else if (d?.factoryCard === 'link' && typeof d.url === 'string' && /^https?:\/\//i.test(d.url)) {
+    } else if (d?.tigermilkCard === 'link' && typeof d.url === 'string' && /^https?:\/\//i.test(d.url)) {
       // Only right after a real click or key press in the page.
       if (navigator.userActivation?.isActive !== false) window.open(d.url, '_blank', 'noopener,noreferrer')
-    } else if (d?.factoryCard === 'escape') opts.onEscape?.()
+    } else if (d?.tigermilkCard === 'escape') opts.onEscape?.()
   }
   window.addEventListener('message', onMessage)
   onBeforeUnmount(() => window.removeEventListener('message', onMessage))

@@ -1,4 +1,4 @@
-/* What a card starts from: Factory's colors, in light and dark. The page's own styles come after and win. */
+/* What a card starts from: Tigermilk's colors, in light and dark. The page's own styles come after and win. */
 :root {
   color-scheme: light dark;
   --bg: light-dark(#ffffff, #101215);

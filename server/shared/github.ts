@@ -1,5 +1,5 @@
 // Git host behind one interface (SPEC §10). The REST client talks to api.github.com, or to the
-// local fake used by tests (FACTORY_GITHUB_API). The token comes from GITHUB_TOKEN or the welcome page and is only sent
+// local fake used by tests (TIGERMILK_GITHUB_API). The token comes from GITHUB_TOKEN or the welcome page and is only sent
 // in request headers.
 import { env } from './env.ts'
 import { HttpError } from '../repos/repos.ts'
@@ -44,7 +44,7 @@ export function restHost(api = env.github.api, currentToken = () => env.github.t
       headers: {
         accept: 'application/vnd.github+json',
         'x-github-api-version': '2022-11-28',
-        'user-agent': 'factory',
+        'user-agent': 'tigermilk',
         ...(token ? { authorization: `Bearer ${token}` } : {}),
         ...(body ? { 'content-type': 'application/json' } : {}),
       },

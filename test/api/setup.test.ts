@@ -23,7 +23,7 @@ async function call(s: TestServer, method: string, path: string, body?: unknown,
 const code = (s: TestServer) => readFileSync(join(s.dataDir, 'setup-code'), 'utf8').trim()
 
 test('a fresh server is locked until the setup code is entered, and only once', async () => {
-  const s = await server({ FACTORY_SETUP: '1' })
+  const s = await server({ TIGERMILK_SETUP: '1' })
   assert.equal((await call(s, 'GET', '/api/auth')).body.state, 'setup')
   const locked = await call(s, 'GET', '/api/repos')
   assert.equal(locked.status, 401)
@@ -49,7 +49,7 @@ test('a fresh server is locked until the setup code is entered, and only once', 
 })
 
 test('wrong passwords are limited', async () => {
-  const s = await server({ FACTORY_PASSWORD: 'secret password' })
+  const s = await server({ TIGERMILK_PASSWORD: 'secret password' })
   for (let i = 0; i < 10; i++) assert.equal((await call(s, 'POST', '/api/auth/login', { password: `no${i}` })).status, 403)
   assert.equal((await call(s, 'POST', '/api/auth/login', { password: 'secret password' })).status, 429)
 })
@@ -76,12 +76,12 @@ test('GitHub: the token is checked and kept private, and clones follow origin', 
   const bare = addOrigin(src)
   const gh = await startFakeGitHub({ repos: { 'me/app': bare }, token: 'github_pat_good' })
   after(() => gh.close())
-  const s = await server({ FACTORY_GITHUB_API: gh.url })
+  const s = await server({ TIGERMILK_GITHUB_API: gh.url })
   assert.equal((await call(s, 'POST', '/api/connect/github', { token: 'github_pat_bad' })).status, 502)
   assert.equal((await s.api('GET', '/api/connect')).github, false)
   assert.equal((await s.api('POST', '/api/connect/github', { token: 'github_pat_good' })).github, true)
   assert.equal(statSync(join(s.dataDir, 'github-token')).mode & 0o777, 0o600)
-  assert.ok(!readFileSync(join(s.dataDir, 'factory.db')).includes('github_pat_good') && !s.output().includes('github_pat_good'))
+  assert.ok(!readFileSync(join(s.dataDir, 'tigermilk.db')).includes('github_pat_good') && !s.output().includes('github_pat_good'))
 
   assert.deepEqual(await s.api('GET', '/api/connect/github/repos'), [{ slug: 'me/app', private: true }])
   for (const bad of ['../x', 'me/..', 'nope', 'me/app;ls']) assert.equal((await call(s, 'POST', '/api/repos/clone', { slug: bad })).status, 400, bad)

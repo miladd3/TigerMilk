@@ -71,7 +71,7 @@ export async function runOwnStep(runId: number, { cfg, prompts: set }: Setup, si
   const t = taskRow(r.task_id)
   const wt = t.worktree!
   const step = stepOf(cfg, r.stage)
-  if (!step) throw new Error(`factory.yaml has no step ${stepName(r.stage)}`)
+  if (!step) throw new Error(`tigermilk.yaml has no step ${stepName(r.stage)}`)
   let found: Verdict
   if (step.command) {
     const [res] = await runCommands([step.command], wt, signal, cfg.verify.timeout, (kind, text) => log(runId, kind, text))
@@ -83,7 +83,7 @@ export async function runOwnStep(runId: number, { cfg, prompts: set }: Setup, si
       cwd: wt, tools: step.tools, schema: REVIEW_SCHEMA,
       ...prompts.fill(set, 'step', {
         name: step.name, instructions: set.steps[step.name] ?? '', spec: specText(t.id) ?? taskText(t), diff: diff.slice(0, 120_000),
-        may_edit: step.tools === 'edit' ? 'You may change files; Factory commits them.' : 'Only read: do not change files.',
+        may_edit: step.tools === 'edit' ? 'You may change files; Tigermilk commits them.' : 'Only read: do not change files.',
       }),
     })
     if (signal.aborted) throw new Error('cancelled')

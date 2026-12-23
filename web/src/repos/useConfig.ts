@@ -7,7 +7,7 @@ function messageLines(e: unknown): string[] {
   return msg.split('\n').map((l) => l.trim()).filter(Boolean)
 }
 
-/** One repo's details and its factory.yaml, edited as YAML (SPEC §7). */
+/** One repo's details and its tigermilk.yaml, edited as YAML (SPEC §7). */
 export function useConfig(repoId: Ref<number>) {
   const repo = ref<Repo | null>(null)
   const branches = ref<string[]>([])

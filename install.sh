@@ -1,22 +1,33 @@
 #!/bin/sh
-# Install or update Factory on a Linux server. Run the same command again to update; data is kept.
+# Install or update Tigermilk on a Linux server. Run the same command again to update; data is kept.
 #
 # In Docker (the default; as root or with sudo). Agents are walled off from the server in the container:
-#   curl -fsSL https://raw.githubusercontent.com/miladd3/factory/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/miladd3/tigermilk/main/install.sh | sh
 #
-# Without Docker, as the user Factory runs as. Agents get that user's rights and use the server's tools,
+# Without Docker, as the user Tigermilk runs as. Agents get that user's rights and use the server's tools,
 # so it must be a user without sudo or docker:
-#   curl -fsSL https://raw.githubusercontent.com/miladd3/factory/main/install.sh | sh -s -- --native
+#   curl -fsSL https://raw.githubusercontent.com/miladd3/tigermilk/main/install.sh | sh -s -- --native
 #
 # --build DIR uses a source checkout instead of downloading.
-# Settings (environment): FACTORY_PORT (4317), FACTORY_BIND (address to listen on). Docker only:
-# FACTORY_IMAGE, FACTORY_TAILSCALE=yes|no (don't ask). Native only: FACTORY_REF (branch or commit, default main).
+# Settings (environment): TIGERMILK_PORT (4317), TIGERMILK_BIND (address to listen on). Docker only:
+# TIGERMILK_IMAGE, TIGERMILK_TAILSCALE=yes|no (don't ask). Native only: TIGERMILK_REF (branch or commit, default main).
 set -eu
 
 # Built by .github/workflows/image.yml
-REPO=miladd3/factory
+REPO=miladd3/tigermilk
 DEFAULT_IMAGE="ghcr.io/$REPO:latest"
-DIR=/opt/factory
+DIR=/opt/tigermilk
+
+# Until 2026-12-23 this app was called Factory. A server installed then keeps its folders, service, volume and
+# the FACTORY_ names in its files, so an update finds its data. NAME and VAR are the names this install uses.
+NAME=tigermilk
+VAR=TIGERMILK
+OLD_IMAGE=ghcr.io/miladd3/factory:latest
+old_names() { NAME=factory; VAR=FACTORY; }
+# The old page starts this script with FACTORY_REF, and people may still have FACTORY_ settings in their shell.
+for v in PORT BIND IMAGE TAILSCALE REF; do
+  eval "TIGERMILK_$v=\${TIGERMILK_$v:-\${FACTORY_$v:-}}"
+done
 
 say() { printf '%s\n' "$*"; }
 step() { printf '\033[1m→ %s\033[0m\n' "$*"; }
@@ -58,17 +69,17 @@ install_docker() {
   root docker compose version >/dev/null 2>&1 || die "Docker's compose plugin is missing. Install docker-compose-plugin and run this again."
 }
 
-# Puts Factory on the tailnet over HTTPS. Sets URL on success.
+# Puts Tigermilk on the tailnet over HTTPS. Sets URL on success.
 use_tailscale() {
-  case ${FACTORY_TAILSCALE:-} in
+  case ${TIGERMILK_TAILSCALE:-} in
     yes) ;;
     no) return 1 ;;
     *)
       if [ "$FIRST" = no ]; then
         # An update keeps the choice made at install time.
-        [ "$(saved FACTORY_TAILSCALE)" = yes ] || return 1
+        [ "$(saved "${VAR}_TAILSCALE")" = yes ] || return 1
       else
-        ask "Reach Factory from anywhere, privately, with Tailscale?" || return 1
+        ask "Reach Tigermilk from anywhere, privately, with Tailscale?" || return 1
       fi ;;
   esac
   have tailscale || { step "Installing Tailscale"; run_remote https://tailscale.com/install.sh; }
@@ -97,9 +108,9 @@ done_message() {
     esac
   fi
   say ""
-  printf '\033[32m✓ Factory is running\033[0m\n'
+  printf '\033[32m✓ Tigermilk is running\033[0m\n'
   if [ "$URL" = "http://127.0.0.1:$PORT" ]; then
-    say "  This server has no private address, so Factory only listens on the server itself."
+    say "  This server has no private address, so Tigermilk only listens on the server itself."
     say "  On your computer:  ssh -L $PORT:127.0.0.1:$PORT $(id -un)@${IP:-this-server}"
   fi
   say "  Open  $URL"
@@ -109,67 +120,69 @@ done_message() {
 main_docker() {
   [ "$(id -u)" = 0 ] || have sudo || die "Run this as root, or add --native to install without Docker."
 
+  if root test -f /opt/factory/.env; then old_names; DIR=/opt/factory; fi
   FIRST=yes
   root test ! -f "$DIR/.env" || FIRST=no
-  if [ -n "$BUILD" ]; then IMAGE=factory:local
+  if [ -n "$BUILD" ]; then IMAGE=$NAME:local
   else
-    IMAGE=${FACTORY_IMAGE:-$(saved FACTORY_IMAGE)}
+    IMAGE=${TIGERMILK_IMAGE:-$(saved "${VAR}_IMAGE")}
+    [ "$IMAGE" != "$OLD_IMAGE" ] || IMAGE=$DEFAULT_IMAGE
     IMAGE=${IMAGE:-$DEFAULT_IMAGE}
-    [ -n "$IMAGE" ] || die "Factory's image is not published yet. From a source checkout, run: sh install.sh --build ."
+    [ -n "$IMAGE" ] || die "Tigermilk's image is not published yet. From a source checkout, run: sh install.sh --build ."
   fi
-  PORT=${FACTORY_PORT:-$(saved FACTORY_PORT)}
+  PORT=${TIGERMILK_PORT:-$(saved "${VAR}_PORT")}
   PORT=${PORT:-4317}
 
   install_docker
 
   if [ -n "$BUILD" ]; then
-    step "Building Factory (a few minutes)"
+    step "Building Tigermilk (a few minutes)"
     root docker build -q -t "$IMAGE" "$BUILD" >/dev/null || die "The build failed."
-  elif ! { step "Downloading Factory"; root docker pull -q "$IMAGE" >/dev/null 2>&1; }; then
+  elif ! { step "Downloading Tigermilk"; root docker pull -q "$IMAGE" >/dev/null 2>&1; }; then
     root docker image inspect "$IMAGE" >/dev/null 2>&1 || die "Could not download $IMAGE"
     say "  Not downloaded; using the copy of $IMAGE already here."
   fi
 
   URL=""
   TS=no
-  BIND=${FACTORY_BIND:-}
+  BIND=${TIGERMILK_BIND:-}
   if use_tailscale; then
     TS=yes
     BIND=${BIND:-127.0.0.1}
   fi
   IP=$(lan_ip)
-  BIND=${BIND:-$(saved FACTORY_BIND)}
+  BIND=${BIND:-$(saved "${VAR}_BIND")}
   BIND=${BIND:-$(default_bind)}
 
-  step "Starting Factory"
+  step "Starting Tigermilk"
   root mkdir -p "$DIR"
-  # Factory's settings, kept on update. It can hold secrets.
-  root touch "$DIR/factory.env" && root chmod 600 "$DIR/factory.env"
-  root tee "$DIR/compose.yaml" >/dev/null <<'YAML'
-# Written by Factory's install.sh; changes here are lost on update. Put yours in compose.override.yaml.
-name: factory
+  # Tigermilk's settings, kept on update. It can hold secrets.
+  root touch "$DIR/$NAME.env" && root chmod 600 "$DIR/$NAME.env"
+  root tee "$DIR/compose.yaml" >/dev/null <<YAML
+# Written by Tigermilk's install.sh; changes here are lost on update. Put yours in compose.override.yaml.
+name: $NAME
 services:
-  factory:
-    image: ${FACTORY_IMAGE}
+  $NAME:
+    image: \${${VAR}_IMAGE}
     restart: unless-stopped
     init: true
-    ports: ["${FACTORY_BIND}:${FACTORY_PORT}:4317"]
+    ports: ["\${${VAR}_BIND}:\${${VAR}_PORT}:4317"]
     volumes: ["data:/data"]
-    env_file: [factory.env]
+    env_file: [$NAME.env]
 volumes:
   data:
-    name: factory-data
+    name: $NAME-data
 YAML
-  printf 'FACTORY_IMAGE=%s\nFACTORY_PORT=%s\nFACTORY_BIND=%s\nFACTORY_TAILSCALE=%s\n' "$IMAGE" "$PORT" "$BIND" "$TS" | root tee "$DIR/.env" >/dev/null
-  compose --progress quiet up -d --wait || { compose logs --tail 20 || true; die "Factory did not start."; }
+  printf '%s\n' "${VAR}_IMAGE=$IMAGE" "${VAR}_PORT=$PORT" "${VAR}_BIND=$BIND" "${VAR}_TAILSCALE=$TS" | root tee "$DIR/.env" >/dev/null
+  compose --progress quiet up -d --wait || { compose logs --tail 20 || true; die "Tigermilk did not start."; }
 
-  CODE=$(compose exec -T factory cat /data/setup-code </dev/null 2>/dev/null || true)
+  CODE=$(compose exec -T "$NAME" cat /data/setup-code </dev/null 2>/dev/null || true)
   done_message
 }
 
 # ---------------------------------------------------------------- native
 
-# Node 24 (LTS) into Factory's own folder, checked against nodejs.org's checksums.
+# Node 24 (LTS) into Tigermilk's own folder, checked against nodejs.org's checksums.
 install_node() {
   case $(uname -m) in x86_64) arch=x64 ;; *) arch=arm64 ;; esac
   base=https://nodejs.org/dist/latest-v24.x
@@ -202,17 +215,17 @@ install_app() {
   new=$HOME_DIR/app.new
   rm -rf "$new" && mkdir -p "$new"
   if [ -n "$BUILD" ]; then
-    step "Copying Factory from $BUILD"
-    tar -C "$BUILD" --exclude=./node_modules --exclude=./data --exclude=./factory.env --exclude=./.git --exclude=./web/dist --exclude=./test-results -cf - . | tar -C "$new" -xf -
+    step "Copying Tigermilk from $BUILD"
+    tar -C "$BUILD" --exclude=./node_modules --exclude=./data --exclude=./tigermilk.env --exclude=./factory.env --exclude=./.git --exclude=./web/dist --exclude=./test-results -cf - . | tar -C "$new" -xf -
   else
-    step "Downloading Factory"
+    step "Downloading Tigermilk"
     tmp=$(mktemp)
-    fetch "https://github.com/$REPO/archive/${FACTORY_REF:-main}.tar.gz" >"$tmp" && tar -xzf "$tmp" -C "$new" --strip-components=1 || die "Could not download Factory."
-    # GitHub writes the commit into the archive. Factory compares it with main to notice a new version.
-    printf 'FACTORY_VERSION=%s\n' "$(gzip -dc "$tmp" 2>/dev/null | git get-tar-commit-id)" >"$new/version.env"
+    fetch "https://github.com/$REPO/archive/${TIGERMILK_REF:-main}.tar.gz" >"$tmp" && tar -xzf "$tmp" -C "$new" --strip-components=1 || die "Could not download Tigermilk."
+    # GitHub writes the commit into the archive. Tigermilk compares it with main to notice a new version.
+    printf 'TIGERMILK_VERSION=%s\n' "$(gzip -dc "$tmp" 2>/dev/null | git get-tar-commit-id)" >"$new/version.env"
     rm -f "$tmp"
   fi
-  step "Building Factory (a minute or two)"
+  step "Building Tigermilk (a minute or two)"
   log=$HOME_DIR/build.log
   (
     cd "$new" && PATH="$HOME_DIR/node/bin:$PATH" && export PATH &&
@@ -225,25 +238,25 @@ install_service() {
   export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
   if ! loginctl show-user "$(id -un)" -p Linger 2>/dev/null | grep -q yes; then
     loginctl enable-linger "$(id -un)" 2>/dev/null ||
-      die "Factory must keep running after you log out. Ask an admin to run: sudo loginctl enable-linger $(id -un)"
+      die "Tigermilk must keep running after you log out. Ask an admin to run: sudo loginctl enable-linger $(id -un)"
   fi
   i=0
   while [ ! -S "$XDG_RUNTIME_DIR/bus" ] && [ $i -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
   systemctl --user show-environment >/dev/null 2>&1 || die "Could not reach your systemd user session. Log in as $(id -un) directly (ssh) and run this again."
   unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
   mkdir -p "$unit"
-  cat >"$unit/factory.service" <<UNIT
-# Written by Factory's install.sh; changes here are lost on update. Put yours in factory.service.d/.
+  cat >"$unit/$NAME.service" <<UNIT
+# Written by Tigermilk's install.sh; changes here are lost on update. Put yours in $NAME.service.d/.
 [Unit]
-Description=Factory
+Description=Tigermilk
 After=network-online.target
 
 [Service]
 WorkingDirectory=$HOME_DIR/app
-Environment=FACTORY_SETUP=1
-Environment=FACTORY_INSTALL=native
-Environment=FACTORY_DATA_DIR=$HOME_DIR/data
-Environment=FACTORY_CLAUDE_BIN=$CLAUDE
+Environment=${VAR}_SETUP=1
+Environment=${VAR}_INSTALL=native
+Environment=${VAR}_DATA_DIR=$HOME_DIR/data
+Environment=${VAR}_CLAUDE_BIN=$CLAUDE
 Environment=PATH=$HOME_DIR/node/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
 EnvironmentFile=$CONF
 # Which commit this is; not there after --build.
@@ -257,41 +270,42 @@ RestartSec=5
 WantedBy=default.target
 UNIT
   systemctl --user daemon-reload
-  systemctl --user enable --quiet factory.service
+  systemctl --user enable --quiet "$NAME.service"
 }
 
 # The new version did not start: put the previous one back, so the page works again.
 go_back() {
-  [ -d "$HOME_DIR/app.old" ] || die "Factory did not start."
+  [ -d "$HOME_DIR/app.old" ] || die "Tigermilk did not start."
   rm -rf "$HOME_DIR/app"
   mv "$HOME_DIR/app.old" "$HOME_DIR/app"
-  # Said before the restart: Factory reads it when it is back (server/update).
+  # Said before the restart: Tigermilk reads it when it is back (server/update).
   printf '\033[31m✗ %s\033[0m\n' "The new version did not start, so the previous one is back." >&2
-  systemctl --user restart factory.service
+  systemctl --user restart "$NAME.service"
   exit 1
 }
 
 main_native() {
-  [ "$(id -u)" != 0 ] || die "Run --native as the user Factory should run as, not root: its agents get that user's rights."
+  [ "$(id -u)" != 0 ] || die "Run --native as the user Tigermilk should run as, not root: its agents get that user's rights."
   for g in $(id -nG); do
     case $g in
       sudo | wheel | admin | docker | lxd | libvirt | adm)
-        die "$(id -un) is in the '$g' group, so Factory's agents could take over this server. Make a user just for Factory (as root: useradd -m -s /bin/bash factory) and run this as that user, or install with Docker (without --native)." ;;
+        die "$(id -un) is in the '$g' group, so Tigermilk's agents could take over this server. Make a user just for Tigermilk (as root: useradd -m -s /bin/bash tigermilk) and run this as that user, or install with Docker (without --native)." ;;
     esac
   done
   for c in git curl tar sha256sum systemctl loginctl; do have "$c" || die "Install $c first."; done
 
-  HOME_DIR=${XDG_DATA_HOME:-$HOME/.local/share}/factory
-  CONF=${XDG_CONFIG_HOME:-$HOME/.config}/factory/env
+  [ ! -d "${XDG_DATA_HOME:-$HOME/.local/share}/factory/app" ] || old_names
+  HOME_DIR=${XDG_DATA_HOME:-$HOME/.local/share}/$NAME
+  CONF=${XDG_CONFIG_HOME:-$HOME/.config}/$NAME/env
   mkdir -p "$HOME_DIR" "$(dirname "$CONF")"
   touch "$CONF" && chmod 600 "$CONF"
 
   IP=$(lan_ip)
-  PORT=${FACTORY_PORT:-$(sed -n 's/^PORT=//p' "$CONF")}
+  PORT=${TIGERMILK_PORT:-$(sed -n 's/^PORT=//p' "$CONF")}
   PORT=${PORT:-4317}
-  BIND=${FACTORY_BIND:-$(sed -n 's/^HOST=//p' "$CONF")}
+  BIND=${TIGERMILK_BIND:-$(sed -n 's/^HOST=//p' "$CONF")}
   BIND=${BIND:-$(default_bind)}
-  # Anything else written there stays (FACTORY_PASSWORD, GITHUB_TOKEN, …).
+  # Anything else written there stays (TIGERMILK_PASSWORD, GITHUB_TOKEN, …).
   { grep -v -e '^HOST=' -e '^PORT=' "$CONF" || true; printf 'HOST=%s\nPORT=%s\n' "$BIND" "$PORT"; } >"$CONF.new"
   mv "$CONF.new" "$CONF"
 
@@ -299,25 +313,25 @@ main_native() {
   install_claude
   install_app
 
-  step "Starting Factory"
+  step "Starting Tigermilk"
   install_service
   rm -rf "$HOME_DIR/app.old"
   [ ! -d "$HOME_DIR/app" ] || mv "$HOME_DIR/app" "$HOME_DIR/app.old"
   mv "$HOME_DIR/app.new" "$HOME_DIR/app"
-  systemctl --user restart factory.service
+  systemctl --user restart "$NAME.service"
 
   case $BIND in 0.0.0.0) probe=127.0.0.1 ;; *) probe=$BIND ;; esac
   i=0
   until curl -fsS -o /dev/null "http://$probe:$PORT/api/auth" 2>/dev/null; do
     i=$((i + 1))
-    [ $i -lt 60 ] || { journalctl --user -u factory.service -n 20 --no-pager >&2 || true; go_back; }
+    [ $i -lt 60 ] || { journalctl --user -u "$NAME.service" -n 20 --no-pager >&2 || true; go_back; }
     sleep 1
   done
   rm -rf "$HOME_DIR/app.old"
   URL=""
   CODE=$(cat "$HOME_DIR/data/setup-code" 2>/dev/null || true)
   done_message
-  say "  Logs  journalctl --user -u factory -f"
+  say "  Logs  journalctl --user -u $NAME -f"
 }
 
 main() {

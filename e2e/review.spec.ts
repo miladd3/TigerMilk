@@ -17,7 +17,7 @@ async function selectFile(page: Page, path: string, mobile: boolean) {
 test('review a branch: important/boring, prompts, change cards, fixes, Ask, approve', async ({ page }, info) => {
   const fx = fixture(info)
   const mobile = isMobile(info)
-  await page.goto(`/review?repo=${encodeURIComponent(fx.shop)}&base=main&head=factory/retry-charges&file=src/billing/charge.ts`)
+  await page.goto(`/review?repo=${encodeURIComponent(fx.shop)}&base=main&head=tigermilk/retry-charges&file=src/billing/charge.ts`)
 
   await expect(page.locator('.review-header-title')).toHaveText(/Retry failed charges/)
   await expect(page.locator('.file-header-path')).toHaveText('src/billing/charge.ts')
@@ -108,7 +108,7 @@ test('review start page and recent list', async ({ page }, info) => {
   await page.goto('/review/new')
   await page.getByLabel('Repository path').fill(fx.shop)
   await page.getByLabel('Repository path').blur()
-  await page.getByLabel('Branch to review').fill('factory/retry-charges')
+  await page.getByLabel('Branch to review').fill('tigermilk/retry-charges')
   await page.getByRole('button', { name: 'Open review' }).click()
   await expect(page.locator('.review-header-title')).toHaveText(/Retry failed charges/)
   await expectNoSideScroll(page)

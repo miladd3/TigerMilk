@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { tmp } from '../helpers.ts'
 
-process.env.FACTORY_DATA_DIR = tmp('factory-unit-')
+process.env.TIGERMILK_DATA_DIR = tmp('tigermilk-unit-')
 const { fromSnapshot } = await import('../../server/agents/codex.ts')
 const { strictSchema } = await import('../../server/agents/schema.ts')
 

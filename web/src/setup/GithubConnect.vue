@@ -19,7 +19,7 @@ const save = () => run(async () => {
   <form class="github-connect" @submit.prevent="save">
     <p class="github-connect-help">
       <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer" class="github-connect-link">Create a token on GitHub ↗</a>
-      Choose only the repositories Factory should work on, and give it read and write access to <b>Contents</b> and <b>Pull requests</b>.
+      Choose only the repositories Tigermilk should work on, and give it read and write access to <b>Contents</b> and <b>Pull requests</b>.
     </p>
     <TextField v-model="token" label="GitHub token" type="password" placeholder="github_pat_…" autocomplete="off" required />
     <BaseButton type="submit" variant="primary" class="github-connect-save" :disabled="busy || !token.trim()">{{ busy ? 'Checking…' : 'Connect' }}</BaseButton>

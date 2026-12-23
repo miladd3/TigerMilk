@@ -1,5 +1,5 @@
 // Small view settings kept in this browser. Storage can be blocked, so failures are ignored.
-const name = (key: string) => `factory:${key}`
+const name = (key: string) => `tigermilk:${key}`
 
 export function loadFlag(key: string): boolean {
   try { return localStorage.getItem(name(key)) === '1' } catch { return false }

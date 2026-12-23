@@ -35,7 +35,7 @@ import { LimitError, isSessionGone } from '../agents/types.ts'
 import { splitHtml, pageTitle } from '../../shared/html.ts'
 import { writeQuestions } from '../../shared/questions.ts'
 import type {
-  Decision, Discussion, DiscussionChecks, DiscussionDetail, DiscussionMessage, DiscussionStatus, FactoryConfig, HandoffDraft,
+  Decision, Discussion, DiscussionChecks, DiscussionDetail, DiscussionMessage, DiscussionStatus, TigermilkConfig, HandoffDraft,
   Helper, ProviderName, Repo, Task, TaskState,
 } from '../../shared/types.ts'
 
@@ -92,8 +92,8 @@ export function list(): Discussion[] {
   return db.all<Row>('SELECT * FROM discussions WHERE task_id IS NULL ORDER BY updated_at DESC').map(toDiscussion)
 }
 
-function prProblem(repo: Repo, cfg: FactoryConfig): string | undefined {
-  if (cfg.git.host !== 'github') return 'factory.yaml says git.host is none, so there is nowhere to open a pull request.'
+function prProblem(repo: Repo, cfg: TigermilkConfig): string | undefined {
+  if (cfg.git.host !== 'github') return 'tigermilk.yaml says git.host is none, so there is nowhere to open a pull request.'
   if (!repo.github) return 'This repository is not on GitHub.'
   if (!env.github.token) return 'Connect GitHub first (Settings).'
 }
@@ -199,8 +199,8 @@ function promptFor(id: number, hasSession: boolean, note?: Note): { prompt: stri
   }
 }
 
-/** What was picked in the chat, else what factory.yaml says. */
-function choiceFor(r: Row, cfg: FactoryConfig): ReturnType<typeof choice> {
+/** What was picked in the chat, else what tigermilk.yaml says. */
+function choiceFor(r: Row, cfg: TigermilkConfig): ReturnType<typeof choice> {
   const set = choice(cfg, r.task_id ? 'spec' : 'discussion', r.agent)
   return { modelName: r.model ?? set.modelName, effort: r.effort ?? set.effort }
 }
@@ -227,7 +227,7 @@ async function ensureWorktree(id: number): Promise<string> {
   return dir
 }
 
-/** Helpers that were at work when a reply, or Factory, ended. */
+/** Helpers that were at work when a reply, or Tigermilk, ended. */
 const stopHelpers = (id: number) =>
   db.run("UPDATE discussion_messages SET text = json_set(text, '$.state', 'stopped') WHERE discussion_id = ? AND role = 'helper' AND json_extract(text, '$.state') = 'running'", id)
 
@@ -331,7 +331,7 @@ function checkText(text: unknown): string {
   return text.trim().slice(0, 50_000)
 }
 
-const IMAGE_DIR = '.factory-images'
+const IMAGE_DIR = '.tigermilk-images'
 
 /** Put pasted images (data URLs) in the worktree, where the agent can open them. Returns the text that names them. */
 async function saveImages(id: number, images: unknown): Promise<string> {

@@ -252,16 +252,16 @@ export async function status(dir: string): Promise<string> {
 export async function commitAll(dir: string, message: string): Promise<string | null> {
   if (!(await status(dir)).trim()) return null
   await git(dir, ['add', '-A'])
-  await git(dir, ['-c', 'user.name=Factory', '-c', 'user.email=factory@localhost', 'commit', '-q', '-F', '-'], { input: message })
+  await git(dir, ['-c', 'user.name=Tigermilk', '-c', 'user.email=tigermilk@localhost', 'commit', '-q', '-F', '-'], { input: message })
   return resolveSha(dir, 'HEAD')
 }
 
-/** Commit only one path in the main repo (factory.yaml editor). */
+/** Commit only one path in the main repo (tigermilk.yaml editor). */
 /** Returns false when the file had nothing to commit. */
 export async function commitPath(repo: string, path: string, message: string): Promise<boolean> {
   await git(repo, ['add', '--', path])
   if (!(await git(repo, ['diff', '--cached', '--name-only', '--', path])).trim()) return false
-  await git(repo, ['-c', 'user.name=Factory', '-c', 'user.email=factory@localhost', 'commit', '-q', '-m', message, '--', path])
+  await git(repo, ['-c', 'user.name=Tigermilk', '-c', 'user.email=tigermilk@localhost', 'commit', '-q', '-m', message, '--', path])
   return true
 }
 
@@ -302,7 +302,7 @@ function urlTokenEnv(url: string | null, token?: string): NodeJS.ProcessEnv | un
 
 /** Fetch a PR head into a local ref. */
 export async function fetchPull(repo: string, number: number, token?: string): Promise<string> {
-  const ref = `refs/factory/pr/${number}`
+  const ref = `refs/tigermilk/pr/${number}`
   await git(repo, ['fetch', '--quiet', 'origin', `+refs/pull/${number}/head:${ref}`], { env: await tokenEnv(repo, token) })
   return ref
 }

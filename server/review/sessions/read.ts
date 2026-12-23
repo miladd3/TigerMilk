@@ -46,7 +46,7 @@ export interface ReadOptions {
   check?: RepoCheck
 }
 
-export const sessionsOff = () => /^(0|off|false|no)$/i.test(process.env.FACTORY_SESSIONS ?? '')
+export const sessionsOff = () => /^(0|off|false|no)$/i.test(process.env.TIGERMILK_SESSIONS ?? '')
 
 /** 'same': the repository under review, or another clone of it. 'other': a different repository. 'none': not in a
  *  git repository, or the folder is gone. */
