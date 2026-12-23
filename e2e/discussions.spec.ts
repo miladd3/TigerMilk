@@ -60,6 +60,36 @@ test('talk, see a page, open a pull request, merge', async ({ page, context }, i
   await expect(page.getByText(/^Merged PR #\d+$/)).toBeVisible()
 })
 
+test('a website is zoomed out in its card, and works like in a browser', async ({ page }, info) => {
+  await addRepoAndPick(page, fixture(info).chat)
+  await page.getByRole('link', { name: 'Discussions' }).click()
+  await page.getByLabel('Repository').selectOption({ label: `chat-${info.project.name}` })
+  await page.getByLabel('Start a discussion').fill('Make a website')
+  await page.getByRole('button', { name: 'Start', exact: true }).click()
+
+  const frame = page.locator('.html-card > iframe')
+  const inside = page.frameLocator('.html-card > iframe')
+  await expect(inside.getByText('2 cups')).toBeVisible()
+  const root = inside.locator('html')
+  await expect.poll(() => root.evaluate(() => innerWidth >= 1280)).toBe(!isMobile(info))
+  await expect.poll(() => root.evaluate(() => document.querySelector('.hero')!.getBoundingClientRect().height === innerHeight)).toBe(true)
+  expect(await inside.locator('body').evaluate((b) => getComputedStyle(b).padding)).toBe('0px')
+  expect(await inside.locator('.hero').evaluate((h) => getComputedStyle(h).fontSize)).toBe('32px')
+  // It fills the card and nothing sticks out, or is left empty, below it.
+  const card = (await page.locator('.html-card').boundingBox())!
+  const box = (await frame.boundingBox())!
+  expect(Math.abs(card.width - box.width)).toBeLessThan(4)
+  expect(Math.abs(card.y + card.height - box.y - box.height)).toBeLessThan(4)
+  expect(box.height).toBeLessThan(910)
+  await expectNoSideScroll(page)
+  if (process.env.SITE_SHOT) await page.screenshot({ path: `${process.env.SITE_SHOT}-${info.project.name}.png` })
+  await frame.hover()
+  if (!isMobile(info)) {
+    await page.mouse.wheel(0, 400)
+    await expect.poll(() => root.evaluate(() => scrollY)).toBeGreaterThan(100)
+  }
+})
+
 test('helpers show what they do', async ({ page }, info) => {
   await addRepoAndPick(page, fixture(info).chat)
   await page.getByRole('link', { name: 'Discussions' }).click()

@@ -1,21 +1,25 @@
-/* What a card starts from: TigerMilk's colors, in light and dark. The page's own styles come after and win. */
-:root {
-  color-scheme: light dark;
-  --bg: light-dark(#ffffff, #101215);
-  --surface: light-dark(#f1f2f4, #1f2227);
-  --text: light-dark(#15171b, #eceef1);
-  --muted: light-dark(#555b65, #a2a8b1);
-  --border: light-dark(#d3d6dc, #353a42);
-  --accent: light-dark(#2b3fcf, #8b9cff);
-  --red: light-dark(#c4352a, #ff7a6b);
-  --green: light-dark(#1f8a4c, #5cc98a);
-  --yellow: light-dark(#b7791f, #e8b04b);
-  --font: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
-  --mono: 'Atkinson Hyperlegible Mono', ui-monospace, Menlo, monospace;
-  background: var(--bg);
-  color: var(--text);
-  font: 14px/1.5 var(--font);
+/* What a card starts from: TigerMilk's colors, in light and dark. In a layer, so anything the page says wins,
+   also a reset like `* { margin: 0; padding: 0 }`. The font size stays the browser's: rem must mean what it always does. */
+@layer tigermilk {
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#ffffff, #101215);
+    --surface: light-dark(#f1f2f4, #1f2227);
+    --text: light-dark(#15171b, #eceef1);
+    --muted: light-dark(#555b65, #a2a8b1);
+    --border: light-dark(#d3d6dc, #353a42);
+    --accent: light-dark(#2b3fcf, #8b9cff);
+    --red: light-dark(#c4352a, #ff7a6b);
+    --green: light-dark(#1f8a4c, #5cc98a);
+    --yellow: light-dark(#b7791f, #e8b04b);
+    --font: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
+    --mono: 'Atkinson Hyperlegible Mono', ui-monospace, Menlo, monospace;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    line-height: 1.5;
+  }
+  body { margin: 0; padding: 16px; box-sizing: border-box; }
 }
-body { margin: 0; padding: 16px; box-sizing: border-box; }
-/* In the chat the frame is as tall as the page. */
+/* In the chat the frame is as tall as the page, until TigerMilk shows it as a window (runtime.js). */
 :root[data-card] { overflow-y: hidden; }
