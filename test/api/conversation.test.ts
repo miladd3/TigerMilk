@@ -25,12 +25,12 @@ importance:
 gates: { spec_approval: true, code_review: important_only, merge: human }
 verify:
   commands: ["test -f src/billing/feature.ts"]
-git: { host: none, branch_prefix: factory/ }
+git: { host: none, branch_prefix: tigermilk/ }
 ${extra}`
 }
 
 async function setup(extra = '') {
-  const repo = makeRepo({ 'factory.yaml': yaml(extra), 'src/billing/charge.ts': 'export function charge() {\n  return 1\n}\n', 'VERSION': 'main\n' })
+  const repo = makeRepo({ 'tigermilk.yaml': yaml(extra), 'src/billing/charge.ts': 'export function charge() {\n  return 1\n}\n', 'VERSION': 'main\n' })
   const s = await startServer()
   servers.push(s)
   const r = await s.api('POST', '/api/repos', { path: repo })

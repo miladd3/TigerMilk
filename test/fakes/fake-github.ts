@@ -74,7 +74,7 @@ export function startFakeGitHub(opts: { repos: Record<string, string>; token: st
       res.writeHead(status, { 'content-type': 'application/json' })
       res.end(JSON.stringify(data))
     }
-    // Factory looks for its own new version without a token, as anyone can on a public repository.
+    // Tigermilk looks for its own new version without a token, as anyone can on a public repository.
     const compare = url.pathname.match(/^\/repos\/([^/]+\/[^/]+)\/compare\/(\w+)\.\.\.(\w+)$/)
     if (compare && opts.repos[compare[1]]) {
       const lines = g(opts.repos[compare[1]], 'log', '--reverse', '--format=%H%x09%P%x09%s', `${compare[2]}..${compare[3]}`).split('\n').filter(Boolean)

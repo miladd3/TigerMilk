@@ -1,5 +1,5 @@
-// Who may use this Factory. One password (SPEC §3): FACTORY_PASSWORD, or one chosen on the welcome page.
-// With FACTORY_SETUP=1 (the Docker image) a fresh server stays locked until someone enters the one-time
+// Who may use this Tigermilk. One password (SPEC §3): TIGERMILK_PASSWORD, or one chosen on the welcome page.
+// With TIGERMILK_SETUP=1 (the Docker image) a fresh server stays locked until someone enters the one-time
 // setup code, which only a person with access to the machine can read.
 //
 // Sessions are bearer tokens, not cookies: cookies are shared by every port of a host name, so a preview
@@ -35,7 +35,7 @@ export function prepare() {
     const code = Array.from({ length: 8 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('')
     writeFileSync(CODE_FILE, `${code.slice(0, 4)}-${code.slice(4)}\n`, { mode: 0o600 })
   }
-  console.log(`[factory] setup code: ${readFileSync(CODE_FILE, 'utf8').trim()}`)
+  console.log(`[tigermilk] setup code: ${readFileSync(CODE_FILE, 'utf8').trim()}`)
 }
 
 /** Sessions are stored keyed by the current password, so changing it signs every device out. */
@@ -55,7 +55,7 @@ export function authorized(req: IncomingMessage): boolean {
   const [scheme, value] = credentials(req)
   if (!value || needsSetup()) return false
   if (scheme === 'Bearer') return !!db.get('SELECT id FROM sessions WHERE id = ? AND expires_at > ?', sessionId(value), Date.now())
-  // Scripts may keep using basic auth with FACTORY_PASSWORD (any user name).
+  // Scripts may keep using basic auth with TIGERMILK_PASSWORD (any user name).
   if (scheme === 'Basic' && env.password) return same(Buffer.from(value, 'base64').toString().split(':').slice(1).join(':'), env.password)
   return false
 }
@@ -80,7 +80,7 @@ function guard<T>(check: () => T | null, message: string): T {
 const plain = (s: unknown) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
 
 export function setup(body: { code?: unknown; password?: unknown }) {
-  if (!needsSetup()) throw new HttpError(409, 'This Factory is already set up.')
+  if (!needsSetup()) throw new HttpError(409, 'This Tigermilk is already set up.')
   if (typeof body.password !== 'string' || body.password.length < 8) throw new HttpError(400, 'Use at least 8 characters for the password.')
   guard(() => same(plain(body.code), plain(readFileSync(CODE_FILE, 'utf8'))), 'That setup code is not right.')
   const salt = randomBytes(16).toString('hex')
@@ -90,7 +90,7 @@ export function setup(body: { code?: unknown; password?: unknown }) {
 }
 
 export function login(body: { password?: unknown }) {
-  if (needsSetup()) throw new HttpError(409, 'This Factory is not set up yet.')
+  if (needsSetup()) throw new HttpError(409, 'This Tigermilk is not set up yet.')
   const given = String(body.password ?? '')
   guard(() => {
     if (env.password) return same(given, env.password)

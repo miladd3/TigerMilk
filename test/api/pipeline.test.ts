@@ -36,12 +36,12 @@ verify:
   commands: ${JSON.stringify(over.verify ?? ['test -f src/billing/feature.ts'])}
 git:
   host: ${over.host ?? 'none'}
-  branch_prefix: factory/
+  branch_prefix: tigermilk/
 `
 }
 
 async function setup(cfg: Parameters<typeof yaml>[0] = {}, env: Record<string, string> = {}) {
-  const repo = makeRepo({ 'factory.yaml': yaml(cfg), 'src/billing/charge.ts': 'export function charge() {\n  return 1\n}\n', 'README.md': '# shop\n' })
+  const repo = makeRepo({ 'tigermilk.yaml': yaml(cfg), 'src/billing/charge.ts': 'export function charge() {\n  return 1\n}\n', 'README.md': '# shop\n' })
   const s = await startServer(env)
   servers.push(s)
   const r = await s.api('POST', '/api/repos', { path: repo })
@@ -73,7 +73,7 @@ test('happy path with GitHub: spec gate → implement in worktree → verify →
   after(() => gh.close())
   // The server needs the fake GitHub's URL: restart it pointed there.
   await s.stop()
-  const s2 = await startServer({ FACTORY_DATA_DIR: s.dataDir, FACTORY_GITHUB_API: gh.url, GITHUB_TOKEN: 'tok' })
+  const s2 = await startServer({ TIGERMILK_DATA_DIR: s.dataDir, TIGERMILK_GITHUB_API: gh.url, GITHUB_TOKEN: 'tok' })
   servers.push(s2)
   await s2.api('PATCH', `/api/repos/${repoId}`, { github: 'me/shop' })
 
@@ -89,7 +89,7 @@ test('happy path with GitHub: spec gate → implement in worktree → verify →
 
   await s2.api('POST', `/api/tasks/${t.id}/spec`, { decision: 'approved' })
   d = await until(s2, t.id, 'awaiting_review')
-  assert.equal(d.branch, `factory/${t.id}-add-feature-to-billing`)
+  assert.equal(d.branch, `tigermilk/${t.id}-add-feature-to-billing`)
   assert.ok(d.worktree && existsSync(d.worktree))
   assert.equal(git(repo, 'symbolic-ref', '--short', 'HEAD'), 'main', 'the main checkout is untouched')
   const impl = s2.calls().find((c) => c.kind === 'implement')
@@ -100,7 +100,7 @@ test('happy path with GitHub: spec gate → implement in worktree → verify →
   assert.equal(d.verify?.ai?.provider, 'codex', 'second opinion from the review agent')
   assert.ok(s2.calls().some((c) => c.provider === 'codex' && c.kind === 'review'))
 
-  // The review shows what was asked for, matched to the commit Factory made.
+  // The review shows what was asked for, matched to the commit Tigermilk made.
   const rv = await waitFor(async () => {
     const x = await s2.api<Review>('GET', `/api/reviews/${d.reviewKey}`)
     return x.scopeStatus === 'done' && x
@@ -154,7 +154,7 @@ test('plan limit: run pauses, then resumes the same session at the reset time (S
 
 test('codex at the plan limit pauses and resumes its own thread', async () => {
   const { s, repo, repoId } = await setup({ specGate: false })
-  writeFileSync(join(repo, 'factory.yaml'), readFileSync(join(repo, 'factory.yaml'), 'utf8').replace('implement: claude', 'implement: codex'))
+  writeFileSync(join(repo, 'tigermilk.yaml'), readFileSync(join(repo, 'tigermilk.yaml'), 'utf8').replace('implement: claude', 'implement: codex'))
   s.script([{ kind: 'implement', nth: 1, action: 'limit', resetInMs: 1500 }])
   const t = await s.api<Task>('POST', '/api/tasks', { repoId, title: 'Codex limited', start: true })
   await waitFor(async () => (await task(s, t.id)).runs.some((r) => r.status === 'waiting_limit' && r.agent === 'codex'))
@@ -268,19 +268,19 @@ test('a run interrupted by a restart is picked up again', async () => {
   const t = await s.api<Task>('POST', '/api/tasks', { repoId, title: 'Restart', start: true })
   await waitFor(() => s.calls().some((c) => c.kind === 'spec'))
   await s.stop()
-  const s2 = await startServer({ FACTORY_DATA_DIR: s.dataDir })
+  const s2 = await startServer({ TIGERMILK_DATA_DIR: s.dataDir })
   servers.push(s2)
   const d = await until(s2, t.id, 'awaiting_spec_approval')
   assert.equal(d.runs[0].status, 'done')
 })
 
-test('factory.yaml editor: a save writes the file, bad input is refused, commit is explicit', async () => {
+test('tigermilk.yaml editor: a save writes the file, bad input is refused, commit is explicit', async () => {
   const { s, repo, repoId } = await setup()
   let doc = await s.api<ConfigDoc>('GET', `/api/repos/${repoId}/config`)
   assert.equal(doc.source, 'worktree')
   assert.equal(doc.gitStatus, '')
   doc = await s.api<ConfigDoc>('PUT', `/api/repos/${repoId}/config`, { text: doc.text.replace('max_parallel_runs: 2', 'max_parallel_runs: 3 # more') })
-  const text = readFileSync(join(repo, 'factory.yaml'), 'utf8')
+  const text = readFileSync(join(repo, 'tigermilk.yaml'), 'utf8')
   assert.match(text, /max_parallel_runs: 3 # more/)
   assert.equal(doc.config.limits.max_parallel_runs, 3)
   assert.equal(doc.gitStatus, 'M', 'written, not committed')
@@ -288,12 +288,12 @@ test('factory.yaml editor: a save writes the file, bad input is refused, commit 
   const bad = await s.raw('PUT', `/api/repos/${repoId}/config`, { text: 'gates:\n  code_review: sometimes\n' })
   assert.equal(bad.status, 400)
   assert.match(bad.body.error, /gates.code_review/)
-  assert.match(readFileSync(join(repo, 'factory.yaml'), 'utf8'), /max_parallel_runs: 3/, 'nothing written')
+  assert.match(readFileSync(join(repo, 'tigermilk.yaml'), 'utf8'), /max_parallel_runs: 3/, 'nothing written')
 
   doc = await s.api<ConfigDoc>('PUT', `/api/repos/${repoId}/config`, { text: doc.text.replace('max_retries: 2', 'max_retries: 4'), commit: true })
   assert.equal(doc.config.limits.max_retries, 4)
   assert.equal(doc.gitStatus, '')
-  assert.equal(git(repo, 'log', '-1', '--format=%s'), 'factory: update factory.yaml')
+  assert.equal(git(repo, 'log', '-1', '--format=%s'), 'tigermilk: update tigermilk.yaml')
 })
 
 test('state rules: actions in the wrong state are refused with 409', async () => {

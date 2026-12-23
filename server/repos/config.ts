@@ -1,8 +1,9 @@
-// factory.yaml (SPEC §7): read, validate and classify files.
+// tigermilk.yaml (SPEC §7): read, validate and classify files.
 import { matchesGlob } from 'node:path'
 import { parseDocument } from 'yaml'
 import { ALL_TOOLS, SAFE_TOOLS, TOOLS } from '../agents/types.ts'
-import type { AgentRole, FactoryConfig, FileClass, ImportanceRule, PipelineStep, ProviderName } from '../../shared/types.ts'
+import { STEERING, STEP_PROMPT } from './names.ts'
+import type { AgentRole, TigermilkConfig, FileClass, ImportanceRule, PipelineStep, ProviderName } from '../../shared/types.ts'
 
 export const DEFAULT_YAML = `version: 1
 
@@ -52,14 +53,14 @@ verify:
 
 git:
   host: github
-  branch_prefix: factory/
+  branch_prefix: tigermilk/
   # merge_method: merge    # merge | squash | rebase, for pull requests on GitHub
 
 # Your own steps, after implement or after verify. Prompts are Markdown files in this repo.
 # steps:
 #   - name: security-check
 #     after: implement
-#     prompt: .factory/steps/security-check.md   # or  command: npm audit
+#     prompt: .tigermilk/steps/security-check.md   # or  command: npm audit
 #     tools: read            # read | edit
 #     on_fail: implement     # implement | ask_me
 # skip: [spec]               # spec, ai_review
@@ -81,14 +82,14 @@ git:
 #   helper: [Read, Grep, Glob, WebSearch, WebFetch]
 
 # The words agents get, and the texts of commits and pull requests, are files too:
-# https://github.com/miladd3/factory/blob/main/server/prompts/README.md
+# https://github.com/miladd3/tigermilk/blob/main/server/prompts/README.md
 `
 
 const PROVIDERS = ['claude', 'codex'] as const
 const ROLES = ['default', 'spec', 'implement', 'review', 'discussion', 'explain'] as const
 const CLASSES = ['important', 'boring'] as const
 
-function defaults(): FactoryConfig {
+function defaults(): TigermilkConfig {
   return {
     version: 1,
     agents: { default: 'claude', spec: 'claude', implement: 'claude', review: 'claude', discussion: 'claude', explain: 'claude' },
@@ -114,7 +115,7 @@ function defaults(): FactoryConfig {
     },
     gates: { spec_approval: true, code_review: 'important_only', merge: 'human' },
     verify: { commands: [] },
-    git: { host: 'github', branch_prefix: 'factory/', merge_method: 'merge' },
+    git: { host: 'github', branch_prefix: 'tigermilk/', merge_method: 'merge' },
     preview: { command: null, path: '/' },
   }
 }
@@ -220,8 +221,8 @@ function steps(raw: unknown, problems: string[]): PipelineStep[] {
     else if (s.command) {
       if (typeof s.command === 'string' && s.command.trim()) step.command = s.command.trim()
       else problems.push(`${at}.command: expected a shell command`)
-    } else if (typeof s.prompt === 'string' && /^\.factory\/[\w./-]+\.md$/.test(s.prompt) && !s.prompt.split('/').includes('..')) step.prompt = s.prompt
-    else problems.push(`${at}.prompt: expected a Markdown file under .factory/, like .factory/steps/${name}.md`)
+    } else if (typeof s.prompt === 'string' && STEP_PROMPT.test(s.prompt) && !s.prompt.split('/').includes('..')) step.prompt = s.prompt
+    else problems.push(`${at}.prompt: expected a Markdown file under .tigermilk/, like .tigermilk/steps/${name}.md`)
     if (step.after === 'verify' && step.tools === 'edit') problems.push(`${at}: a step after verify can't change files, because the checks have already run (use after: implement)`)
     if (problems.length === before) out.push(step)
   })
@@ -229,16 +230,16 @@ function steps(raw: unknown, problems: string[]): PipelineStep[] {
 }
 
 /** Validate a parsed YAML object. Unknown or bad values are reported and replaced by defaults. */
-export function validate(raw: unknown): { config: FactoryConfig; problems: string[] } {
+export function validate(raw: unknown): { config: TigermilkConfig; problems: string[] } {
   const problems: string[] = []
   const cfg = defaults()
   if (raw == null) return { config: cfg, problems }
-  if (typeof raw !== 'object' || Array.isArray(raw)) return { config: cfg, problems: ['factory.yaml must be a mapping'] }
+  if (typeof raw !== 'object' || Array.isArray(raw)) return { config: cfg, problems: ['tigermilk.yaml must be a mapping'] }
   const r = raw as Record<string, any>
   if (r.version !== undefined && r.version !== 1) problems.push(`version: only version 1 is supported`)
 
   const section = (name: string, known: string[]): any => mapping(r[name], name, known, problems)
-  unknownKeys(r, ['version', 'agents', 'instructions', 'spec', 'limits', 'importance', 'gates', 'verify', 'git', 'steps', 'skip', 'preview', 'discussions', 'tools'], 'factory.yaml', problems)
+  unknownKeys(r, ['version', 'agents', 'instructions', 'spec', 'limits', 'importance', 'gates', 'verify', 'git', 'steps', 'skip', 'preview', 'discussions', 'tools'], 'tigermilk.yaml', problems)
 
   const a = section('agents', [...ROLES, 'fast_model'])
   // `spec: claude`, or `spec: { use: claude, model: opus, effort: high }`.
@@ -281,7 +282,7 @@ export function validate(raw: unknown): { config: FactoryConfig; problems: strin
   cfg.limits.max_parallel_runs = num(l.max_parallel_runs, 'limits.max_parallel_runs', problems, 1, 16) ?? cfg.limits.max_parallel_runs
   cfg.limits.reserve_for_review = percent(l.reserve_for_review, 'limits.reserve_for_review', problems) ?? cfg.limits.reserve_for_review
   // Older files may still have a monthly cap, which does nothing, and on_limit: wait, which is what always happens now.
-  if (l.on_limit !== undefined && l.on_limit !== 'wait') problems.push('limits.on_limit: Factory now always waits for the plan limit to reset; remove this line')
+  if (l.on_limit !== undefined && l.on_limit !== 'wait') problems.push('limits.on_limit: Tigermilk now always waits for the plan limit to reset; remove this line')
   cfg.limits.max_retries = num(l.max_retries, 'limits.max_retries', problems, 0, 20) ?? cfg.limits.max_retries
 
   if (r.importance !== undefined) {
@@ -336,17 +337,14 @@ export function validate(raw: unknown): { config: FactoryConfig; problems: strin
   return { config: cfg, problems }
 }
 
-export function parseConfig(text: string | null): { config: FactoryConfig; problems: string[] } {
+export function parseConfig(text: string | null): { config: TigermilkConfig; problems: string[] } {
   if (!text) return { config: defaults(), problems: [] }
   const doc = parseDocument(text)
   if (doc.errors.length) return { config: defaults(), problems: doc.errors.map((e) => `YAML: ${e.message.split('\n')[0]}`) }
   return validate(doc.toJS())
 }
 
-/** The files that steer Factory itself. */
-const STEERING = /^(factory\.yaml$|\.factory\/)/
-
-export function classify(path: string, cfg: FactoryConfig): { class: FileClass; source: 'rule' | 'default' } {
+export function classify(path: string, cfg: TigermilkConfig): { class: FileClass; source: 'rule' | 'default' } {
   // No rule can hide a change to the rules.
   if (STEERING.test(path) || cfg.instructions.includes(path)) return { class: 'important', source: 'rule' }
   for (const r of cfg.importance.rules) if (matchesGlob(path, r.path)) return { class: r.class, source: 'rule' }

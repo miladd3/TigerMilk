@@ -1,5 +1,5 @@
 // Opt-in smoke test with the REAL claude CLI (spends a little of your plan; uses haiku unless
-// FACTORY_MODEL_SMART is set). Runs one small task end to end on a throwaway repo in /tmp:
+// TIGERMILK_MODEL_SMART is set). Runs one small task end to end on a throwaway repo in /tmp:
 // spec → approve → implement in a worktree → verify (node --test) → review (notes, Ask) → local merge.
 // Usage: node scripts/smoke-real-claude.ts
 import { existsSync, readFileSync } from 'node:fs'
@@ -8,7 +8,7 @@ import { git, makeRepo, startServer, waitFor } from '../test/helpers.ts'
 import type { FileNotes, Review, TaskDetail } from '../shared/types.ts'
 
 const repo = makeRepo({
-  'factory.yaml': `version: 1
+  'tigermilk.yaml': `version: 1
 agents: { default: claude, spec: claude, implement: claude, review: claude }
 limits: { max_parallel_runs: 1, reserve_for_review: 85%, max_retries: 1 }
 importance:
@@ -19,7 +19,7 @@ importance:
 gates: { spec_approval: true, code_review: important_only, merge: human }
 verify:
   commands: ["node --test"]
-git: { host: none, branch_prefix: factory/ }
+git: { host: none, branch_prefix: tigermilk/ }
 `,
   'src/math.js': 'export function add(a, b) {\n  return a + b\n}\n',
   'src/math.test.js': "import { test } from 'node:test'\nimport assert from 'node:assert'\nimport { add } from './math.js'\n\ntest('add', () => assert.equal(add(1, 2), 3))\n",
@@ -28,11 +28,11 @@ git: { host: none, branch_prefix: factory/ }
 console.log(`throwaway repo: ${repo}`)
 
 const s = await startServer({
-  FACTORY_CLAUDE_BIN: 'claude',
-  FACTORY_CODEX_BIN: 'codex-not-installed',
-  FACTORY_MODEL_SMART: process.env.FACTORY_MODEL_SMART ?? 'haiku',
-  FACTORY_MODEL_FAST: 'haiku',
-  FACTORY_RETRY_BASE_MS: '5000',
+  TIGERMILK_CLAUDE_BIN: 'claude',
+  TIGERMILK_CODEX_BIN: 'codex-not-installed',
+  TIGERMILK_MODEL_SMART: process.env.TIGERMILK_MODEL_SMART ?? 'haiku',
+  TIGERMILK_MODEL_FAST: 'haiku',
+  TIGERMILK_RETRY_BASE_MS: '5000',
 })
 const step = (m: string) => console.log(`[${new Date().toLocaleTimeString()}] ${m}`)
 const task = (id: number) => s.api<TaskDetail>('GET', `/api/tasks/${id}`)

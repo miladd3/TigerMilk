@@ -68,7 +68,7 @@ const LABEL: Record<PreviewTarget, string> = { task: 'This task', base: 'Base br
       <section v-else-if="task && !task.previewable" class="preview-view-empty">
         <h2 class="preview-view-empty-title">No preview command for {{ task.repo.name }}</h2>
         <p class="preview-view-empty-text">
-          Tell Factory how to run the app: set <code>preview.command</code> (for example <code>npm run dev -- --port $PORT</code>)
+          Tell Tigermilk how to run the app: set <code>preview.command</code> (for example <code>npm run dev -- --port $PORT</code>)
           in <RouterLink :to="`/repos/${task.repo.id}/settings`">the repo settings</RouterLink>. The command must listen on <code>$PORT</code>.
         </p>
       </section>

@@ -1,4 +1,4 @@
-// The spec's page and drafts: HTML or Markdown from factory.yaml, a new draft keeps the old one, going back,
+// The spec's page and drafts: HTML or Markdown from tigermilk.yaml, a new draft keeps the old one, going back,
 // what the agents get. Real server, fake CLIs, throwaway repos.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -15,11 +15,11 @@ importance:
   - path: "src/billing/**"
     class: important
   - default: boring
-git: { host: none, branch_prefix: factory/ }
+git: { host: none, branch_prefix: tigermilk/ }
 ${extra}`
 
 async function setup(extra = '') {
-  const repo = makeRepo({ 'factory.yaml': yaml(extra), 'src/billing/charge.ts': 'export function charge() {\n  return 1\n}\n' })
+  const repo = makeRepo({ 'tigermilk.yaml': yaml(extra), 'src/billing/charge.ts': 'export function charge() {\n  return 1\n}\n' })
   const s = await startServer()
   servers.push(s)
   const r = await s.api('POST', '/api/repos', { path: repo })

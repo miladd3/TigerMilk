@@ -37,7 +37,7 @@ export function workspaceFolder(dir: string): string {
 
 /** The VS Code User folders on this machine: VS Code, Insiders, VSCodium, and VS Code servers (remote SSH, WSL). */
 export function vscodeUserDirs(): string[] {
-  const set = process.env.FACTORY_VSCODE_USER
+  const set = process.env.TIGERMILK_VSCODE_USER
   if (set) return set.split(delimiter).filter(Boolean)
   const home = homedir()
   const roots = process.platform === 'darwin' ? [join(home, 'Library', 'Application Support')]

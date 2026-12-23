@@ -1,11 +1,11 @@
 <script setup lang="ts">
-// Shown in the bar of every page while there is a new version of Factory.
+// Shown in the bar of every page while there is a new version of Tigermilk.
 import { onMounted, useTemplateRef } from 'vue'
 import BaseButton from '@/shared/BaseButton.vue'
 import { useBusy } from '@/shared/useBusy'
 import { useUpdate } from './useUpdate'
 
-const COMMAND = 'curl -fsSL https://raw.githubusercontent.com/miladd3/factory/main/install.sh | sh'
+const COMMAND = 'curl -fsSL https://raw.githubusercontent.com/miladd3/tigermilk/main/install.sh | sh'
 
 const { update, load, start } = useUpdate()
 const { busy, error, run } = useBusy()
@@ -23,9 +23,9 @@ onMounted(load)
   <div v-if="update?.latest" class="update-button">
     <button class="update-button-open" type="button" @click="open">{{ update.updating ? 'Updating…' : 'Update' }}</button>
     <dialog ref="dialog" class="update-button-dialog" aria-labelledby="update-button-title">
-      <h2 id="update-button-title" class="update-button-title">{{ update.updating ? 'Updating Factory' : 'New version of Factory' }}</h2>
+      <h2 id="update-button-title" class="update-button-title">{{ update.updating ? 'Updating Tigermilk' : 'New version of Tigermilk' }}</h2>
       <p v-if="update.updating" class="update-button-text" role="status">
-        This takes a minute or two. You can keep working until Factory restarts at the end; then this page reloads by itself.
+        This takes a minute or two. You can keep working until Tigermilk restarts at the end; then this page reloads by itself.
       </p>
       <template v-else>
         <p v-if="error || update.error" class="update-button-error" role="alert">The last try failed: {{ error || update.error }}</p>
@@ -42,7 +42,7 @@ onMounted(load)
           </p>
         </template>
         <template v-else>
-          <p class="update-button-text">Factory runs in Docker here, so update it on the server with:</p>
+          <p class="update-button-text">Tigermilk runs in Docker here, so update it on the server with:</p>
           <code class="update-button-command">{{ COMMAND }}</code>
         </template>
       </template>

@@ -44,7 +44,7 @@ export function startServer(cwd: string, o: { signal?: AbortSignal; detached?: b
       if (msg.id !== undefined && msg.method) {
         // Server → client request. We run unattended: decline anything that asks for approval.
         const m: string = msg.method
-        if (m === 'item/permissions/requestApproval') write({ id: msg.id, error: { code: -32601, message: 'declined: Factory runs unattended' } })
+        if (m === 'item/permissions/requestApproval') write({ id: msg.id, error: { code: -32601, message: 'declined: Tigermilk runs unattended' } })
         else if (m.endsWith('requestApproval')) write({ id: msg.id, result: { decision: 'decline' } })
         else if (m === 'execCommandApproval' || m === 'applyPatchApproval') write({ id: msg.id, result: { decision: 'abort' } })
         else if (m === 'mcpServer/elicitation/request') write({ id: msg.id, result: { action: 'decline', content: null, _meta: null } })
@@ -87,7 +87,7 @@ export function startServer(cwd: string, o: { signal?: AbortSignal; detached?: b
 }
 
 async function handshake(rpc: Rpc, experimentalApi = false) {
-  await rpc.request('initialize', { clientInfo: { name: 'factory', title: 'Factory', version: '0.1.0' }, capabilities: experimentalApi ? { experimentalApi } : null })
+  await rpc.request('initialize', { clientInfo: { name: 'tigermilk', title: 'Tigermilk', version: '0.1.0' }, capabilities: experimentalApi ? { experimentalApi } : null })
   rpc.notify('initialized')
 }
 

@@ -26,7 +26,7 @@ const failed = computed(() => {
 })
 const meta = computed(() => {
   const r = props.review
-  const head = r.pr ? `PR #${r.pr.number}` : r.ref.head.replace(/^refs\/factory\/pr\//, 'PR #')
+  const head = r.pr ? `PR #${r.pr.number}` : r.ref.head.replace(/^refs\/(tigermilk|factory)\/pr\//, 'PR #')
   return `${head} into ${r.ref.base}, ${r.files.length} file${r.files.length === 1 ? '' : 's'}`
 })
 const progress = computed(() => {
@@ -50,7 +50,7 @@ function sendChanges() {
 
 <template>
   <header class="review-header">
-    <RouterLink to="/" class="review-header-home" aria-label="Factory home">F</RouterLink>
+    <RouterLink to="/" class="review-header-home" aria-label="Tigermilk home">T</RouterLink>
 
     <div class="review-header-titles">
       <h1 class="review-header-title">{{ title }}</h1>

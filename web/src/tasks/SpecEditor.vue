@@ -110,7 +110,7 @@ const proposed = computed(() => new Set(props.spec.touchMap.map((t) => t.path)))
 
     <div class="spec-editor-block">
       <span class="spec-editor-label">Files it will touch</span>
-      <p class="spec-editor-note">Important files are the ones you review line by line. Don't touch locks a path: Factory reverts any change the agent makes to it.</p>
+      <p class="spec-editor-note">Important files are the ones you review line by line. Don't touch locks a path: Tigermilk reverts any change the agent makes to it.</p>
       <ul class="spec-editor-paths">
         <li v-for="(t, i) in draft.touchMap" :key="t.path" class="spec-editor-path" :class="{ 'spec-editor-path--locked': t.locked }">
           <div class="spec-editor-path-name">

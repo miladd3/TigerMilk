@@ -1,4 +1,4 @@
-// The Build stage: an agent writes the code in the task's own worktree, and Factory commits it.
+// The Build stage: an agent writes the code in the task's own worktree, and Tigermilk commits it.
 import * as prompts from '../shared/prompts.ts'
 import * as git from '../shared/git.ts'
 import * as repos from '../repos/repos.ts'
@@ -28,7 +28,7 @@ export async function buildRequest(r: RunRow, t: TaskRow, repoPath: string, { cf
     ...prompts.fill(set, 'implement', {
       spec: specText(t.id) ?? taskText(t), feedback: fb,
       page: page ? `The page that explained this spec to the human. Follow its design; where it differs from the spec above, the spec wins:\n<page>\n${pageForBuild(page)}\n</page>` : '',
-      checks: cfg.verify.commands.length ? `Factory will run these checks afterwards: ${cfg.verify.commands.join('; ')}.` : '',
+      checks: cfg.verify.commands.length ? `Tigermilk will run these checks afterwards: ${cfg.verify.commands.join('; ')}.` : '',
     }),
   }
 }
@@ -54,7 +54,7 @@ export async function finishBuild(id: number, runId: number, set: prompts.Prompt
       notify('Task failed', `#${id} ${t.title}: kept changing locked paths`, id)
       return { then: 'wait' }
     }
-    addFeedback(id, `You changed paths the human locked ("Don't touch"): ${hits.join(', ')}. Factory reverted those changes. Do the task without changing them. If that is impossible, stop and ask the human (status "question").`)
+    addFeedback(id, `You changed paths the human locked ("Don't touch"): ${hits.join(', ')}. Tigermilk reverted those changes. Do the task without changing them. If that is impossible, stop and ask the human (status "question").`)
     patchTask(id, { attempts })
     return { then: 'again' }
   }

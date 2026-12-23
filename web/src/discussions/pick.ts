@@ -3,7 +3,7 @@ import type { ProviderName } from '@shared/types'
 
 export interface Pick { agent: ProviderName; model: string; effort: string }
 
-const KEY = 'factory.pick'
+const KEY = 'tigermilk.pick'
 
 export function lastPick(): Pick | undefined {
   try { return JSON.parse(localStorage.getItem(KEY) ?? 'null') ?? undefined } catch { return undefined }

@@ -17,7 +17,7 @@ export async function status(): Promise<Connections> {
 
 // ---------------------------------------------------------------- claude sign-in
 // `claude auth login` prints a link, then waits for the code that page shows. The CLI keeps its own login;
-// Factory only passes the code along.
+// Tigermilk only passes the code along.
 
 interface Login { proc: ChildProcess; out: string; err: string; done: boolean }
 let current: Login | undefined
@@ -60,7 +60,7 @@ export async function claudeFinish(code: unknown): Promise<Connections> {
 
 // ---------------------------------------------------------------- GitHub
 
-/** Checked with GitHub first, then kept in a file only Factory's user can read: not in the database or logs. */
+/** Checked with GitHub first, then kept in a file only Tigermilk's user can read: not in the database or logs. */
 export async function saveGithub(token: unknown): Promise<Connections> {
   if (env.github.fromEnv) throw new HttpError(409, 'The GitHub token comes from GITHUB_TOKEN; change it there.')
   if (typeof token !== 'string' || !/^[\w-]{10,255}$/.test(token.trim())) throw new HttpError(400, 'That does not look like a GitHub token.')
@@ -75,7 +75,7 @@ export const githubRepos = (): Promise<GithubRepo[]> => host.listRepos()
 
 const cloning = new Map<string, Promise<Repo>>()
 
-/** Clone owner/name into Factory's own folder and register it. */
+/** Clone owner/name into Tigermilk's own folder and register it. */
 export async function clone(input: unknown): Promise<Repo> {
   const slug = String(input ?? '').trim().replace(/^https:\/\/github\.com\//, '').replace(/(\.git)?\/?$/, '')
   if (!/^[\w.-]+\/[\w.-]+$/.test(slug) || slug.split('/').some((p) => /^\.+$/.test(p))) throw new HttpError(400, 'Write the repository as owner/name.')
@@ -99,7 +99,7 @@ async function cloneNow(slug: string): Promise<Repo> {
   return repos.update(repo.id, { defaultBranch: info.defaultBranch })
 }
 
-/** Nobody runs `git pull` in clones Factory made, so a new task brings its base up to date first. */
+/** Nobody runs `git pull` in clones Tigermilk made, so a new task brings its base up to date first. */
 export async function refresh(repo: Repo, base: string) {
   if (!repo.path.startsWith(env.reposDir + sep)) return
   try {

@@ -7,14 +7,14 @@ import type { Step } from './fakes/fake-claude.ts'
 
 export const ROOT = resolve(import.meta.dirname, '..')
 
-export function tmp(prefix = 'factory-test-'): string {
+export function tmp(prefix = 'tigermilk-test-'): string {
   return mkdtempSync(join(tmpdir(), prefix))
 }
 
 export const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-C', cwd, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { encoding: 'utf8' }).trim()
 
-/** The demo "shop" repo: main + factory/retry-charges. */
+/** The demo "shop" repo: main + tigermilk/retry-charges. */
 export function makeShop(dir = join(tmp(), 'shop')): string {
   execFileSync('bash', [join(ROOT, 'scripts/make-demo.sh'), dir], { stdio: 'ignore' })
   return dir
@@ -50,7 +50,7 @@ export function writeFiles(dir: string, files: Record<string, string>) {
 
 /** A bare "origin" for a repo, as GitHub would hold it. */
 export function addOrigin(repo: string): string {
-  const bare = join(tmp('factory-origin-'), 'origin.git')
+  const bare = join(tmp('tigermilk-origin-'), 'origin.git')
   execFileSync('git', ['clone', '-q', '--bare', repo, bare])
   git(repo, 'remote', 'add', 'origin', bare)
   git(repo, 'fetch', '-q', 'origin')
@@ -72,8 +72,8 @@ export interface TestServer {
   stop(): Promise<void>
 }
 
-export async function startServer(env: Record<string, string> = {}): Promise<TestServer> {
-  const dataDir = tmp('factory-data-')
+export async function startServer(env: Record<string, string | undefined> = {}): Promise<TestServer> {
+  const dataDir = tmp('tigermilk-data-')
   const agentDir = join(dataDir, 'agent')
   mkdirSync(agentDir, { recursive: true })
   const proc = spawn(process.execPath, [join(ROOT, 'server/main.ts')], {
@@ -82,18 +82,18 @@ export async function startServer(env: Record<string, string> = {}): Promise<Tes
       ...process.env,
       PORT: '0', // a free port, so servers of parallel test files never collide
       HOST: '127.0.0.1',
-      FACTORY_DATA_DIR: dataDir,
-      FACTORY_CLAUDE_BIN: join(ROOT, 'test/fakes/fake-claude.ts'),
-      FACTORY_CODEX_BIN: join(ROOT, 'test/fakes/fake-codex.ts'),
+      TIGERMILK_DATA_DIR: dataDir,
+      TIGERMILK_CLAUDE_BIN: join(ROOT, 'test/fakes/fake-claude.ts'),
+      TIGERMILK_CODEX_BIN: join(ROOT, 'test/fakes/fake-codex.ts'),
       FAKE_AGENT_DIR: agentDir,
       // No session logs of the machine's own agents in the tests.
       CLAUDE_CONFIG_DIR: join(dataDir, 'claude'),
       CODEX_HOME: join(dataDir, 'codex'),
       COPILOT_HOME: join(dataDir, 'copilot'),
-      FACTORY_VSCODE_USER: join(dataDir, 'vscode'),
-      FACTORY_RETRY_BASE_MS: '50',
-      FACTORY_LIMIT_BACKOFF_MS: '300',
-      FACTORY_NOTIFY_URL: '',
+      TIGERMILK_VSCODE_USER: join(dataDir, 'vscode'),
+      TIGERMILK_RETRY_BASE_MS: '50',
+      TIGERMILK_LIMIT_BACKOFF_MS: '300',
+      TIGERMILK_NOTIFY_URL: '',
       ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -101,7 +101,7 @@ export async function startServer(env: Record<string, string> = {}): Promise<Tes
   let out = ''
   proc.stdout!.on('data', (c) => (out += c))
   proc.stderr!.on('data', (c) => (out += c))
-  const port = await waitFor(() => /factory on http:\S+:(\d+)\s/.exec(out)?.[1], 15_000, () => `server did not start:\n${out}`)
+  const port = await waitFor(() => /tigermilk on http:\S+:(\d+)\s/.exec(out)?.[1], 15_000, () => `server did not start:\n${out}`)
   const url = `http://127.0.0.1:${port}`
 
   const raw = async (method: string, path: string, body?: unknown) => {

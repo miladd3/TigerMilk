@@ -6,7 +6,7 @@ import { env } from '../shared/env.ts'
 import { choice } from './model.ts'
 import { schedule } from './queue.ts'
 import type { AgentRequest, AgentResult, Provider } from './types.ts'
-import type { AgentModels, FactoryConfig, ProviderName } from '../../shared/types.ts'
+import type { AgentModels, TigermilkConfig, ProviderName } from '../../shared/types.ts'
 
 export const providers: Record<ProviderName, Provider> = {
   claude: createClaude(usage.report),
@@ -30,15 +30,15 @@ function listModels(p: ProviderName) {
   return l.models
 }
 
-/** The models of every agent that is signed in, for a discussion; the one factory.yaml names comes first. */
-export async function models(cfg: FactoryConfig): Promise<AgentModels[]> {
+/** The models of every agent that is signed in, for a discussion; the one tigermilk.yaml names comes first. */
+export async function models(cfg: TigermilkConfig): Promise<AgentModels[]> {
   const agents = await Promise.all((Object.keys(providers) as ProviderName[]).map(async (agent) => {
     if (!(await providers[agent].available())) return []
     const listed = await listModels(agent).catch((e: Error) => (console.warn(`[agents] ${agent}: ${e.message}`), []))
     const list = listed.map(({ isDefault, ...m }) => m)
     const set = choice(cfg, 'discussion', agent)
     const value = set.modelName ?? (agent === 'claude' ? env.models.smart : env.models.codex) ?? listed.find((m) => m.isDefault)?.value ?? ''
-    // factory.yaml can name a model that the list doesn't have, like an older version.
+    // tigermilk.yaml can name a model that the list doesn't have, like an older version.
     if (!list.some((m) => m.value === value)) list.unshift({ value, name: modelLabel(value) || 'default model', efforts: [] })
     return [{ agent, default: value, effort: set.effort, models: list }]
   }))

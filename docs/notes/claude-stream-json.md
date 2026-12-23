@@ -7,14 +7,14 @@ Command used: `claude -p --output-format stream-json --verbose --model haiku --t
 
 Events, one JSON object per line:
 
-1. `{"type":"system","subtype":"init","session_id":…}` — the session id arrives first, so Factory stores it before the run finishes. A crash mid-run can still `--resume` it.
+1. `{"type":"system","subtype":"init","session_id":…}` — the session id arrives first, so Tigermilk stores it before the run finishes. A crash mid-run can still `--resume` it.
 2. `{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1796523000,"rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"utilization":0.04,"resetsAt":…},"seven_day":{"utilization":0.02,…}}}}`
-   - `utilization` is 0..1 per window; `resetsAt` is epoch **seconds**. Factory uses the max over windows as "plan usage".
+   - `utilization` is 0..1 per window; `resetsAt` is epoch **seconds**. Tigermilk uses the max over windows as "plan usage".
    - When the limit is hit, `status` is `"rejected"` (the fake CLI emits that; the real rejected shape was not observed, so the error text is also checked).
 3. `{"type":"assistant","message":{"content":[{"type":"text"|"tool_use",…}]}}` — logged to the run.
 4. `{"type":"result","is_error":false,"result":"…","structured_output":…,"session_id":…,"usage":{…},"total_cost_usd":0.0008}` — `structured_output` is present when `--json-schema` was given.
 
-`total_cost_usd` is reported even on a plan login; Factory only counts it toward the monthly cap for runs made with an API key.
+`total_cost_usd` is reported even on a plan login; Tigermilk only counts it toward the monthly cap for runs made with an API key.
 
 Since claude 2.1.277 a resumed session's `total_cost_usd` already includes its earlier calls, so discussions show the latest value and never add them up (docs: agent-sdk/cost-tracking). `usage` is per call. Context use: the last main `assistant` message's input + cache tokens, over `modelUsage[model].contextWindow` in the result.
 

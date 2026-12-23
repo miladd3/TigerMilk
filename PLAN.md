@@ -1,4 +1,4 @@
-# Factory build plan (M1–M3, single user)
+# Tigermilk build plan (M1–M3, single user)
 
 Source of truth: SPEC.md v0.2 and FRONTEND.md. This is the plan as it was built; the prototype, the board, the settings form and the `on_limit` modes were removed later.
 
@@ -33,12 +33,12 @@ Source of truth: SPEC.md v0.2 and FRONTEND.md. This is the plan as it was built;
 3. Three gates: spec approval, code review, merge. Approvals record gate, decision and time.
 4. Verify: `verify.commands` run in the worktree, then an AI review by `agents.review`. Failures go back to Implementing with the output, up to `max_retries`.
 5. PR creation on approval through `GitHost`; merge from the UI or detected when merged on GitHub.
-6. `factory.yaml` editor (form plus raw YAML) with validation, writing the file in the repo.
+6. `tigermilk.yaml` editor (form plus raw YAML) with validation, writing the file in the repo.
 7. Blocked state: the agent can ask a question; the human answers and the run resumes.
 
 ### Packaging
-- `npm start` builds nothing at runtime; `npm run build && npm start` or one `npm run factory` command.
-- One Docker image with git, the `claude` and `codex` CLIs, and a `/data` volume that also holds the CLIs' own login state (they log in inside the container; Factory never touches the tokens).
+- `npm start` builds nothing at runtime; `npm run build && npm start` or one `npm run tigermilk` command.
+- One Docker image with git, the `claude` and `codex` CLIs, and a `/data` volume that also holds the CLIs' own login state (they log in inside the container; Tigermilk never touches the tokens).
 
 ## How I check my work
 - Unit tests: config parsing, classification, code intel, flow verification, limit parsing, queue ordering with a fake clock, task state machine.
@@ -55,9 +55,9 @@ Source of truth: SPEC.md v0.2 and FRONTEND.md. This is the plan as it was built;
 - Real end-to-end runs spend the plan, so automated tests use the fake CLI; only the smoke test uses the real one.
 
 ## Decisions taken without asking (reversible)
-- `factory.yaml` is read from the repo's working tree (then HEAD, then defaults). The editor writes the file; committing it is a separate, explicit button.
-- Merge: a human clicks Merge in Factory (calls the GitHub merge API), or merges on GitHub and Factory notices.
-- Auth: optional `FACTORY_PASSWORD` (HTTP basic), as in the prototype.
+- `tigermilk.yaml` is read from the repo's working tree (then HEAD, then defaults). The editor writes the file; committing it is a separate, explicit button.
+- Merge: a human clicks Merge in Tigermilk (calls the GitHub merge API), or merges on GitHub and Tigermilk notices.
+- Auth: optional `TIGERMILK_PASSWORD` (HTTP basic), as in the prototype.
 
 ## Status (2026-12-05)
 

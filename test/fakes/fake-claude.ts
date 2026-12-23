@@ -143,7 +143,7 @@ const kind: Kind = schemaText.includes('touchMap') ? 'spec'
   : schemaText.includes('"notes"') ? 'notes'
   : schemaText.includes('"asked"') ? 'scope'
   : schemaText.includes('"body"') ? 'draft'
-  : flag('--append-system-prompt')?.match(/Factory discussion|Factory spec chat/) ? 'discuss'
+  : flag('--append-system-prompt')?.match(/Tigermilk discussion|Tigermilk spec chat/) ? 'discuss'
   : prompt.includes('Explain in simple words why') ? 'why'
   : 'ask'
 const resume = flag('--resume')
@@ -152,7 +152,7 @@ const session = resume ?? randomUUID()
 const callsFile = join(dir, 'calls.jsonl')
 const previous = existsSync(callsFile) ? readFileSync(callsFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []
 const nth = previous.filter((c) => c.kind === kind).length + 1
-appendFileSync(callsFile, JSON.stringify({ provider: process.env.FAKE_PROVIDER ?? 'claude', kind, nth, args, parent: process.ppid, cwd: process.cwd(), session, resume, apiKey: !!process.env.ANTHROPIC_API_KEY, secretEnv: Object.keys(process.env).filter((k) => /^(GITHUB_TOKEN|GH_TOKEN|FACTORY_PASSWORD|FACTORY_ANTHROPIC_API_KEY)$/.test(k)), prompt: prompt.slice(0, 4000) }) + '\n')
+appendFileSync(callsFile, JSON.stringify({ provider: process.env.FAKE_PROVIDER ?? 'claude', kind, nth, args, parent: process.ppid, cwd: process.cwd(), session, resume, apiKey: !!process.env.ANTHROPIC_API_KEY, secretEnv: Object.keys(process.env).filter((k) => /^(GITHUB_TOKEN|GH_TOKEN|TIGERMILK_PASSWORD|TIGERMILK_ANTHROPIC_API_KEY)$/.test(k)), prompt: prompt.slice(0, 4000) }) + '\n')
 
 const script: Step[] = existsSync(join(dir, 'script.json')) ? JSON.parse(readFileSync(join(dir, 'script.json'), 'utf8')) : []
 // Markers in the prompt (from a task title) script one task without touching script.json (used by Playwright):
@@ -321,7 +321,7 @@ switch (kind) {
     const said = prompt.replace(/\n\nAttached images: .*$/, '').split('\n\n').at(-1)!
     if (step.writeFiles || /\bfix\b/i.test(said)) write(step.writeFiles ?? { 'src/billing/feature.ts': `export const attempts = ${nth}\n` })
     text = step.text ?? (/\bpage\b/i.test(said) ? `Here it is.\n\n\`\`\`html\n${PAGE}\n\`\`\`\n\nThe wait doubles each time.`
-      : /\bmake a task\b/i.test(said) ? 'Here is a draft.\n\n````factory-task\nCap the retry wait\n\nNever wait more than 8 s.\n````'
+      : /\bmake a task\b/i.test(said) ? 'Here is a draft.\n\n````tigermilk-task\nCap the retry wait\n\nNever wait more than 8 s.\n````'
       : /\bfix\b/i.test(said) ? 'Fixed in `src/billing/feature.ts`.'
       : resume ? 'Yes, that works too.' : 'It **retries** up to 3 times.\n\n| Try | Wait |\n| --- | --- |\n| 1 | 1 s |\n| 2 | 2 s |')
     stream(text)

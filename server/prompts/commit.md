@@ -2,4 +2,4 @@
 
 {{summary}}
 
-Factory task #{{id}}
+Tigermilk task #{{id}}

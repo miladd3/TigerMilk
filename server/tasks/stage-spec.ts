@@ -8,7 +8,7 @@ import type { AgentRequest } from '../agents/types.ts'
 import { spec, draftRow, keepDecisions, useDraft, taskText, draftText, specTalk } from './spec.ts'
 import type { Outcome, Setup } from './stages.ts'
 import { type TaskRow, taskRow, setState } from './store.ts'
-import type { FactoryConfig, TouchItem } from '../../shared/types.ts'
+import type { TigermilkConfig, TouchItem } from '../../shared/types.ts'
 
 const SPEC_SCHEMA = {
   type: 'object', required: ['goal', 'criteria', 'touchMap', 'page'],
@@ -46,7 +46,7 @@ function cleanPage(raw: unknown): string | undefined {
 }
 
 /** Keep the agent's draft. Without the spec gate the task goes straight on. */
-export function finishSpec(id: number, data: any, cfg: FactoryConfig): Outcome {
+export function finishSpec(id: number, data: any, cfg: TigermilkConfig): Outcome {
   // Validate at the boundary: the agent's answer.
   if (!data || typeof data.goal !== 'string' || !Array.isArray(data.criteria) || !Array.isArray(data.touchMap)) throw new Error('spec agent returned an invalid spec')
   const touchMap: TouchItem[] = data.touchMap

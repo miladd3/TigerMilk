@@ -63,7 +63,7 @@ export const EFFECT_LABEL: Record<MessageEffect, string> = {
 /** States where an agent is working on the task. */
 export const WORKING: TaskState[] = ['speccing', 'implementing', 'verifying']
 
-/** Name of a run's stage; a step of the repo's own goes by the name it has in factory.yaml. */
+/** Name of a run's stage; a step of the repo's own goes by the name it has in tigermilk.yaml. */
 export function stageLabel(stage: RunStage): string {
   return stage === 'spec' ? 'Spec' : stage === 'implement' ? 'Build' : stage === 'verify' ? 'Checks' : stage.replace(/^step:/, '')
 }

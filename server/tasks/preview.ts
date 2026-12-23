@@ -1,6 +1,6 @@
 // Preview: run the app from a task's worktree so the human can try the change before reading code.
-// The command comes from factory.yaml (preview.command) and runs agent-written code, so like verify
-// commands it gets no Factory secrets and runs in its own process group. One process per task and target:
+// The command comes from tigermilk.yaml (preview.command) and runs agent-written code, so like verify
+// commands it gets no Tigermilk secrets and runs in its own process group. One process per task and target:
 // 'task' runs the task's worktree, 'base' runs a detached checkout of the base branch to compare with.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createServer, connect } from 'node:net'
@@ -74,7 +74,7 @@ export async function start(task: PreviewTask, target: PreviewTarget): Promise<P
   const repo = repos.byId(task.repoId)
   const cfg = await repos.config(repo.path)
   const command = cfg.preview.command
-  if (!command) throw new HttpError(400, 'no preview command: add preview.command to factory.yaml (Settings)')
+  if (!command) throw new HttpError(400, 'no preview command: add preview.command to tigermilk.yaml (Settings)')
   if (target === 'task' && (!task.worktree || !existsSync(task.worktree))) throw new HttpError(409, 'nothing to preview yet: the agent has not started on the code')
   await stop(task.id, target)
 
@@ -148,7 +148,7 @@ export async function stopTask(taskId: number) {
   await Promise.all([stop(taskId, 'task'), stop(taskId, 'base')])
 }
 
-// Don't leave dev servers behind when Factory stops.
+// Don't leave dev servers behind when Tigermilk stops.
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   process.once(sig, () => {
     for (const r of running.values()) killGroup(r.proc)

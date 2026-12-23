@@ -1,4 +1,4 @@
-// Pull requests that Factory opens, for tasks and for discussions.
+// Pull requests that Tigermilk opens, for tasks and for discussions.
 import * as git from './git.ts'
 import * as repos from '../repos/repos.ts'
 import { env } from './env.ts'

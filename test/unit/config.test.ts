@@ -82,25 +82,25 @@ test('agents: the long form names a model', () => {
 })
 
 test('steps and skip: defaults and mistakes', () => {
-  const ok = parseConfig('steps:\n  - { name: look, prompt: .factory/steps/look.md }\nskip: [spec]\n')
+  const ok = parseConfig('steps:\n  - { name: look, prompt: .tigermilk/steps/look.md }\nskip: [spec]\n')
   assert.deepEqual(ok.problems, [])
-  assert.deepEqual(JSON.parse(JSON.stringify(ok.config.steps)), [{ name: 'look', after: 'implement', tools: 'read', on_fail: 'implement', prompt: '.factory/steps/look.md' }])
+  assert.deepEqual(JSON.parse(JSON.stringify(ok.config.steps)), [{ name: 'look', after: 'implement', tools: 'read', on_fail: 'implement', prompt: '.tigermilk/steps/look.md' }])
   assert.deepEqual(ok.config.skip, ['spec'])
   const bad = (step: string) => parseConfig(`steps:\n  - ${step}\n`).problems.join('\n')
   assert.match(bad('{ name: a }'), /a prompt or a command/)
-  assert.match(bad('{ name: a, prompt: .factory/a.md, command: x }'), /a prompt or a command/)
-  assert.match(bad('{ name: a, prompt: ../a.md }'), /under \.factory/)
-  assert.match(bad('{ name: a, prompt: .factory/../../a.md }'), /under \.factory/)
+  assert.match(bad('{ name: a, prompt: .tigermilk/a.md, command: x }'), /a prompt or a command/)
+  assert.match(bad('{ name: a, prompt: ../a.md }'), /under \.tigermilk/)
+  assert.match(bad('{ name: a, prompt: .tigermilk/../../a.md }'), /under \.tigermilk/)
   assert.match(bad('{ name: a, command: x, after: verify, tools: edit }'), /can't change files/)
   assert.match(bad('{ name: A b, command: x }'), /lowercase/)
   assert.match(bad('{ name: a, command: x, onfail: ask_me }'), /unknown key onfail/)
   assert.match(parseConfig('skip: [merge]').problems[0], /skip\[0\]/)
 })
 
-test('no rule can make the files that steer Factory boring', () => {
+test('no rule can make the files that steer Tigermilk boring', () => {
   const { config } = parseConfig('importance:\n  - { path: "**", class: boring }\n')
-  for (const p of ['factory.yaml', '.factory/prompts/spec.md']) assert.equal(classify(p, config).class, 'important')
-  assert.equal(classify('docs/factory.yaml', config).class, 'boring')
+  for (const p of ['tigermilk.yaml', '.tigermilk/prompts/spec.md']) assert.equal(classify(p, config).class, 'important')
+  assert.equal(classify('docs/tigermilk.yaml', config).class, 'boring')
 })
 
 test('every option that is only a comment in the default file works when it is used, with the default value', () => {
@@ -131,7 +131,7 @@ test('mistakes in the newer sections are reported, and so are names that do not 
   assert.match(wrong('git: { merge_method: fast }'), /git\.merge_method/)
   assert.match(wrong('discussions: { helpers: 99 }'), /discussions\.helpers/)
   assert.match(wrong('agents: { spec: { use: claude, effort: --x } }'), /agents\.spec\.effort/)
-  assert.match(wrong('instruction: [CLAUDE.md]'), /factory\.yaml: unknown key instruction/)
+  assert.match(wrong('instruction: [CLAUDE.md]'), /tigermilk\.yaml: unknown key instruction/)
   assert.match(wrong('verify: { timout: 10m }'), /verify: unknown key timout/)
 })
 

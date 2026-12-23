@@ -8,7 +8,7 @@ import { expectNoSideScroll, expectTapTargets, isMobile } from './fixture.ts'
 
 test('set up a fresh server from the browser', async ({ page }, info) => {
   const gh = await startFakeGitHub({ repos: { 'me/app': addOrigin(makeRepo({ 'a.txt': 'x\n' })) }, token: 'github_pat_good' })
-  const s = await startServer({ FACTORY_SETUP: '1', FACTORY_PASSWORD: '', GITHUB_TOKEN: '', GH_TOKEN: '', FACTORY_GITHUB_API: gh.url, FAKE_CLAUDE_LOGGED_OUT: '1' })
+  const s = await startServer({ TIGERMILK_SETUP: '1', TIGERMILK_PASSWORD: '', GITHUB_TOKEN: '', GH_TOKEN: '', TIGERMILK_GITHUB_API: gh.url, FAKE_CLAUDE_LOGGED_OUT: '1' })
   const shot = (n: string) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS_DIR ?? 'test-results/shots'}/${info.project.name}-${n}.png`, fullPage: true })
   try {
     await page.goto(`${s.url}/discussions`)
@@ -34,10 +34,10 @@ test('set up a fresh server from the browser', async ({ page }, info) => {
     await expect(page.getByText('✓ app')).toBeVisible()
     await shot('welcome-3')
     await expectNoSideScroll(page)
-    await page.getByRole('button', { name: 'Open Factory' }).click()
+    await page.getByRole('button', { name: 'Open Tigermilk' }).click()
     await expect(page.getByLabel('Describe the task')).toBeVisible()
 
-    await page.evaluate(() => localStorage.removeItem('factory.session'))
+    await page.evaluate(() => localStorage.removeItem('tigermilk.session'))
     await page.goto(`${s.url}/discussions`)
     await expect(page).toHaveURL(/\/login/)
     await shot('login')

@@ -19,7 +19,7 @@ function set(next: UpdateState) {
 }
 
 async function load() {
-  // While Factory restarts, or a phone wakes up, nothing answers: keep what we know and ask again soon.
+  // While Tigermilk restarts, or a phone wakes up, nothing answers: keep what we know and ask again soon.
   const ok = await getJson<UpdateState>('/update').then((next) => (set(next), true), () => false)
   again(!ok || update.value?.updating ? 2000 : 60_000)
 }
@@ -34,7 +34,7 @@ document.addEventListener('visibilitychange', () => {
   if (timer && document.visibilityState === 'visible') void load()
 })
 
-/** Whether there is a new version of Factory, and installing it. One state for all pages. */
+/** Whether there is a new version of Tigermilk, and installing it. One state for all pages. */
 export function useUpdate() {
   async function start() {
     set(await postJson<UpdateState>('/update'))

@@ -7,7 +7,7 @@ import { useConnections } from '@/setup/useConnections'
 import { useRepos } from './useRepos'
 import type { GithubRepo } from '@shared/types'
 
-// Pick a GitHub repository (Factory clones it), or a folder already on the server.
+// Pick a GitHub repository (Tigermilk clones it), or a folder already on the server.
 const emit = defineEmits<{ added: [] }>()
 const { connections, load, githubRepos, clone } = useConnections()
 const { add, load: loadRepos, select } = useRepos()

@@ -22,7 +22,7 @@ const reposLoaded = ref(false)
 
 const models = useModels(() => current.value?.id)
 const pick = ref<Pick>(lastPick() ?? { agent: 'claude', model: '', effort: '' })
-// The last pick stays, as long as that agent is signed in and still has the model. Else factory.yaml decides: its agent comes first.
+// The last pick stays, as long as that agent is signed in and still has the model. Else tigermilk.yaml decides: its agent comes first.
 watch(models, (m) => {
   if (!m.length) return
   const agent = lastPick() && m.find((a) => a.agent === pick.value.agent)

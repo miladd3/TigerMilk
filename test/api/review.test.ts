@@ -19,7 +19,7 @@ async function server(env: Record<string, string> = {}) {
 test('branch review: classes, AI flag, file view, notes, ask, approve gate', async () => {
   const s = await server()
   const repo = makeShop()
-  let r = await s.api<Review>('POST', '/api/reviews', { repo, base: 'main', head: 'factory/retry-charges' })
+  let r = await s.api<Review>('POST', '/api/reviews', { repo, base: 'main', head: 'tigermilk/retry-charges' })
   const cls = (p: string) => r.files.find((f) => f.path === p)!
   assert.equal(cls('src/billing/charge.ts').class, 'important')
   assert.equal(cls('src/billing/charge.ts').classSource, 'rule')
@@ -90,8 +90,8 @@ test('what was asked: found in the session logs of the agents, and each file is 
   const s = await server()
   const repo = makeShop()
   const file = 'src/billing/retry.ts'
-  writeSession(join(s.dataDir, 'claude'), repo, 'factory/retry-charges', 'Retry charges that fail with a 502', [file])
-  const { key } = await s.api<Review>('POST', '/api/reviews', { repo, base: 'main', head: 'factory/retry-charges' })
+  writeSession(join(s.dataDir, 'claude'), repo, 'tigermilk/retry-charges', 'Retry charges that fail with a 502', [file])
+  const { key } = await s.api<Review>('POST', '/api/reviews', { repo, base: 'main', head: 'tigermilk/retry-charges' })
   const r = await waitFor(async () => {
     const x = await s.api<Review>('GET', `/api/reviews/${key}`)
     return x.scopeStatus === 'done' && x
@@ -127,7 +127,7 @@ test('a failed AI pass can be tried again', async () => {
   const s = await server()
   const repo = makeShop()
   s.script([{ kind: 'overview', nth: 1, action: 'error' }])
-  const { key } = await s.api<Review>('POST', '/api/reviews', { repo, base: 'main', head: 'factory/retry-charges' })
+  const { key } = await s.api<Review>('POST', '/api/reviews', { repo, base: 'main', head: 'tigermilk/retry-charges' })
   const get = () => s.api<Review>('GET', `/api/reviews/${key}`)
   await waitFor(async () => (await get()).notesStatus === 'error')
   await s.api('POST', `/api/reviews/${key}/retry`)
@@ -137,10 +137,10 @@ test('a failed AI pass can be tried again', async () => {
 test('reviews survive a server restart', async () => {
   const s = await server()
   const repo = makeShop()
-  const r = await s.api<Review>('POST', '/api/reviews', { repo, base: 'main', head: 'factory/retry-charges' })
+  const r = await s.api<Review>('POST', '/api/reviews', { repo, base: 'main', head: 'tigermilk/retry-charges' })
   await s.api('PATCH', `/api/reviews/${r.key}/files`, { path: 'src/billing/charge.ts', reviewed: true })
   await s.stop()
-  const s2 = await server({ FACTORY_DATA_DIR: s.dataDir })
+  const s2 = await server({ TIGERMILK_DATA_DIR: s.dataDir })
   const again = await s2.api<Review>('GET', `/api/reviews/${r.key}`)
   assert.equal(again.files.find((f) => f.path === 'src/billing/charge.ts')?.reviewed, true)
 })
@@ -149,9 +149,9 @@ test('gates.code_review: all requires every changed file to be reviewed', async 
   const s = await server()
   const repo = makeShop()
   // The config is read from the repo's working tree (an uncommitted edit counts).
-  const file = `${repo}/factory.yaml`
+  const file = `${repo}/tigermilk.yaml`
   writeFileSync(file, readFileSync(file, 'utf8').replace('code_review: important_only', 'code_review: all'))
-  const r = await s.api<Review>('POST', '/api/reviews', { repo, base: 'main', head: 'factory/retry-charges' })
+  const r = await s.api<Review>('POST', '/api/reviews', { repo, base: 'main', head: 'tigermilk/retry-charges' })
   assert.equal(r.gate, 'all')
   const res = await s.raw('POST', `/api/reviews/${r.key}/decision`, { decision: 'approved' })
   assert.match(res.body.error, /charge\.test\.ts/)
@@ -168,11 +168,11 @@ test('bad input is rejected with 400, not 500', async () => {
 test('GitHub PR review through the GitHost interface (fake GitHub)', async () => {
   const repo = makeShop()
   const bare = addOrigin(repo)
-  git(repo, 'push', '-q', 'origin', 'main', 'factory/retry-charges')
+  git(repo, 'push', '-q', 'origin', 'main', 'tigermilk/retry-charges')
   const gh = await startFakeGitHub({ repos: { 'me/shop': bare }, token: 'test-token' })
   after(() => gh.close())
-  gh.addPull('me/shop', { title: 'Retry charges', head: 'factory/retry-charges', base: 'main' })
-  const s = await server({ FACTORY_GITHUB_API: gh.url, GITHUB_TOKEN: 'test-token' })
+  gh.addPull('me/shop', { title: 'Retry charges', head: 'tigermilk/retry-charges', base: 'main' })
+  const s = await server({ TIGERMILK_GITHUB_API: gh.url, GITHUB_TOKEN: 'test-token' })
 
   const noSlug = await s.raw('POST', '/api/reviews/pull', { repo, number: 1 })
   assert.equal(noSlug.status, 400)
@@ -181,7 +181,7 @@ test('GitHub PR review through the GitHost interface (fake GitHub)', async () =>
 
   const r = await s.api<Review>('POST', '/api/reviews/pull', { repo, number: 1 })
   assert.equal(r.pr?.number, 1)
-  assert.equal(r.headSha, git(repo, 'rev-parse', 'factory/retry-charges'))
+  assert.equal(r.headSha, git(repo, 'rev-parse', 'tigermilk/retry-charges'))
   assert.ok(r.files.some((f) => f.path === 'src/billing/retry.ts'))
   assert.ok(gh.requests.every((q) => q.auth === 'Bearer test-token'))
   assert.equal((await s.raw('POST', '/api/reviews/pull', { repo, number: 99 })).status, 404)

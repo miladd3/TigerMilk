@@ -1,4 +1,4 @@
-// The running app for a task: its branch (and the base branch, to compare), started by factory.yaml preview.command.
+// The running app for a task: its branch (and the base branch, to compare), started by tigermilk.yaml preview.command.
 import { computed, ref, watch } from 'vue'
 import { deleteJson, getJson, postJson } from '@/shared/http'
 import { useServerEvents } from '@/shared/useServerEvents'

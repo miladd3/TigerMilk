@@ -109,7 +109,7 @@ test('never matches an edit in another repository by the end of its path', () =>
 })
 
 test('reads only sessions of this repository or a clone of it', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-sessions-'))
+  const dir = mkdtempSync(join(tmpdir(), 'tigermilk-sessions-'))
   const clone = '/elsewhere/shop-clone'
   const other = '/home/me/other-project'
   for (const [name, root] of [['mine', REPO], ['clone', clone], ['other', other]]) {
@@ -134,7 +134,7 @@ test('no session wrote any of it: nothing to show', () => {
 })
 
 test('finds session logs on disk, skips ones that never mention the files, and adds subagents\' edits', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-sessions-'))
+  const dir = mkdtempSync(join(tmpdir(), 'tigermilk-sessions-'))
   const project = join(dir, 'claude', '-work-shop')
   mkdirSync(join(project, 's1', 'subagents'), { recursive: true })
   writeFileSync(join(project, 's1.jsonl'), CLAUDE)
@@ -216,7 +216,7 @@ test('reads a Copilot event log (VS Code transcripts, Copilot CLI)', () => {
 })
 
 test('finds Copilot chats in a VS Code User folder', async () => {
-  const user = mkdtempSync(join(tmpdir(), 'factory-vscode-'))
+  const user = mkdtempSync(join(tmpdir(), 'tigermilk-vscode-'))
   const ws = join(user, 'workspaceStorage', 'abc123')
   mkdirSync(join(ws, 'chatSessions'), { recursive: true })
   writeFileSync(join(ws, 'workspace.json'), JSON.stringify({ folder: `file://${REPO}` }))

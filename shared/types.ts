@@ -9,7 +9,7 @@ export type ProviderName = 'claude' | 'codex'
 /** What the spec agent writes its page in. */
 export type SpecFormat = 'html' | 'md'
 
-// ---------------------------------------------------------------- config (factory.yaml, SPEC §7)
+// ---------------------------------------------------------------- config (tigermilk.yaml, SPEC §7)
 
 export interface ImportanceRule {
   path: string
@@ -20,13 +20,13 @@ export interface ImportanceRule {
 export interface PipelineStep {
   name: string
   after: 'implement' | 'verify'
-  /** Path of the instructions, a Markdown file under .factory/. */
+  /** Path of the instructions, a Markdown file under .tigermilk/. */
   prompt?: string
   command?: string
   agent?: ProviderName
   model?: string
   effort?: string
-  /** edit: it may change files, and Factory commits what it changed. */
+  /** edit: it may change files, and Tigermilk commits what it changed. */
   tools: 'read' | 'edit'
   /** implement: back to the agent that writes the code, with what the step found. ask_me: the human decides. */
   on_fail: 'implement' | 'ask_me'
@@ -40,10 +40,10 @@ export type MergeMethod = 'merge' | 'squash' | 'rebase'
 /** Who does what. discussion: a new discussion. explain: the summary and the notes on the review page. */
 export type AgentRole = 'default' | 'spec' | 'implement' | 'review' | 'discussion' | 'explain'
 
-export interface FactoryConfig {
+export interface TigermilkConfig {
   version: 1
   agents: Record<AgentRole, ProviderName>
-  /** Models by name, where factory.yaml sets one (`spec: { use: claude, model: opus }`). fast: the one for `explain`. */
+  /** Models by name, where tigermilk.yaml sets one (`spec: { use: claude, model: opus }`). fast: the one for `explain`. */
   models: Partial<Record<Exclude<AgentRole, 'explain'> | 'fast', string>>
   /** How hard each one thinks. */
   efforts: Partial<Record<AgentRole, string>>
@@ -72,20 +72,22 @@ export interface FactoryConfig {
 }
 
 export interface ConfigDoc {
+  /** The name of the file: tigermilk.yaml, or factory.yaml in a repo that still has the old name. */
+  file: string
   /** Raw YAML as stored in the repo (or the default text when the file does not exist). */
   text: string
-  config: FactoryConfig
+  config: TigermilkConfig
   /** Where the config came from. */
   source: 'worktree' | 'head' | 'default'
   /** Problems found while reading; the config falls back to defaults for those parts. */
   problems: string[]
-  /** git status of factory.yaml in the repo: '' = clean, 'M' modified, '?' untracked, 'missing'. */
+  /** git status of tigermilk.yaml in the repo: '' = clean, 'M' modified, '?' untracked, 'missing'. */
   gitStatus: string
 }
 
 // ---------------------------------------------------------------- repos
 
-/** Whether this browser may use Factory. `password` is false on an open (localhost) server. */
+/** Whether this browser may use Tigermilk. `password` is false on an open (localhost) server. */
 export interface AuthState {
   state: 'ok' | 'login' | 'setup'
   password: boolean
@@ -173,7 +175,7 @@ export interface FileNotes {
 
 export type AgentName = ProviderName | 'copilot'
 
-/** Something the human asked a coding agent: on a Factory task or discussion, or in a session on this machine. */
+/** Something the human asked a coding agent: on a Tigermilk task or discussion, or in a session on this machine. */
 export interface AgentPrompt {
   /** P1, P2, … in the order they were asked. */
   id: string
@@ -228,7 +230,7 @@ export interface ChangedFile {
   ask?: FileAsk
 }
 
-export type GateMode = FactoryConfig['gates']['code_review']
+export type GateMode = TigermilkConfig['gates']['code_review']
 
 export interface Review {
   key: string
@@ -250,7 +252,7 @@ export interface Review {
   notesError?: string
   /** What the human asked the agents that wrote this change. Empty: not known. */
   prompts: AgentPrompt[]
-  /** Where the prompts are from: a Factory task, or the agents' session logs on this machine. */
+  /** Where the prompts are from: a Tigermilk task, or the agents' session logs on this machine. */
   promptSource: 'task' | 'logs'
   /** 'pending' while the prompts are being found. */
   askStatus: 'pending' | 'done'
@@ -419,7 +421,7 @@ export interface SentPrompt {
   at: string
   agent: ProviderName
   model: string
-  /** Added to the CLI's own instructions, which Factory can't see. */
+  /** Added to the CLI's own instructions, which Tigermilk can't see. */
   system: string
   prompt: string
   /** JSON schema of the answer. */
@@ -431,7 +433,7 @@ export interface RunEvent {
   id: number
   runId: number
   at: string
-  /** locked: the agent changed locked paths (text = the paths, one per line); Factory reverted them. */
+  /** locked: the agent changed locked paths (text = the paths, one per line); Tigermilk reverted them. */
   kind: 'text' | 'tool' | 'status' | 'error' | 'locked'
   text: string
 }
@@ -507,7 +509,7 @@ export interface TaskDetail extends Task {
   messages: TaskMessage[]
   /** Follow-up tasks started from this one. */
   children: { id: number; title: string; state: TaskState }[]
-  /** The repo has a preview command (factory.yaml preview.command). */
+  /** The repo has a preview command (tigermilk.yaml preview.command). */
   previewable: boolean
 }
 
@@ -519,7 +521,7 @@ export interface PreviewState {
   target: PreviewTarget
   status: 'starting' | 'running' | 'failed' | 'stopped'
   port?: number
-  /** Path to open, from factory.yaml preview.path. */
+  /** Path to open, from tigermilk.yaml preview.path. */
   path: string
   /** The commit the base preview runs (base only). */
   sha?: string
@@ -546,7 +548,7 @@ export interface ReviewComment {
 
 // ---------------------------------------------------------------- discussions (SPEC §6.5)
 
-/** interrupted = Factory stopped while the agent was answering. */
+/** interrupted = Tigermilk stopped while the agent was answering. */
 export type DiscussionStatus = 'idle' | 'running' | 'waiting_limit' | 'interrupted'
 
 export interface Discussion {
@@ -594,7 +596,7 @@ export interface Helper {
 export interface DiscussionMessage {
   id: number
   at: string
-  /** tool = one step ("Read src/a.ts"); note = something Factory did or saw. */
+  /** tool = one step ("Read src/a.ts"); note = something Tigermilk did or saw. */
   role: 'you' | 'agent' | 'tool' | 'helper' | 'note' | 'error'
   parts: ReplyPart[]
   helper?: Helper
@@ -666,7 +668,7 @@ export interface AgentModels {
   agent: ProviderName
   /** The value of the model that answers when none is picked. */
   default: string
-  /** The effort factory.yaml sets, when none is picked. */
+  /** The effort tigermilk.yaml sets, when none is picked. */
   effort?: string
   models: AgentModel[]
 }

@@ -8,12 +8,12 @@ if [ -d "$DEMO/.git" ]; then echo "Demo repo already exists: $DEMO"; exit 0; fi
 mkdir -p "$DEMO"
 cd "$DEMO"
 git init -q -b main
-git config user.email demo@factory.local
-git config user.name "Factory Demo"
+git config user.email demo@tigermilk.local
+git config user.name "Tigermilk Demo"
 
 mkdir -p src/billing src/checkout src/types src/api src/auth src/billing/__tests__
 
-cat > factory.yaml <<'Y'
+cat > tigermilk.yaml <<'Y'
 version: 1
 importance:
   - path: "src/auth/**"
@@ -32,7 +32,7 @@ gates:
   merge: human
 git:
   host: none
-  branch_prefix: factory/
+  branch_prefix: tigermilk/
 Y
 
 cat > src/types/payment.ts <<'T'
@@ -152,7 +152,7 @@ T
 git add -A && git commit -q -m "Initial shop"
 
 # ---- feature branch: what an AI agent might produce ----
-git checkout -q -b factory/retry-charges
+git checkout -q -b tigermilk/retry-charges
 
 cat > src/types/payment.ts <<'T'
 export interface PaymentRequest {
@@ -328,4 +328,4 @@ git add -A && git commit -q -m "Retry failed charges on gateway errors (502/503/
 - Idempotency key so retries never double-charge
 - Return retryCount in PaymentResult"
 git checkout -q main
-echo "Demo repo ready: $DEMO  (base: main, head: factory/retry-charges)"
+echo "Demo repo ready: $DEMO  (base: main, head: tigermilk/retry-charges)"

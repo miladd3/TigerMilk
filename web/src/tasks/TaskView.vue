@@ -187,7 +187,7 @@ async function doDelete() {
                 <BaseButton variant="primary" class="task-view-button" :disabled="!!busy" @click="merge()">Merge</BaseButton>
               </div>
               <div v-if="mergeByHand" class="task-view-merge-hand" role="alert">
-                <p class="task-view-gate-text">Factory could not merge this branch itself:</p>
+                <p class="task-view-gate-text">Tigermilk could not merge this branch itself:</p>
                 <p class="task-view-command">{{ mergeByHand }}</p>
                 <div class="task-view-buttons">
                   <BaseButton class="task-view-button" :disabled="!!busy" @click="merge(true)">I merged it myself</BaseButton>

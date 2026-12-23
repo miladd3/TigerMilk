@@ -1,10 +1,10 @@
-// The words Factory sends to an agent, and those it writes in commits and pull requests, are Markdown files in
+// The words Tigermilk sends to an agent, and those it writes in commits and pull requests, are Markdown files in
 // server/prompts. A repo replaces
-// one by having a file with the same name in .factory/prompts (server/prompts/README.md says how).
+// one by having a file with the same name in .tigermilk/prompts (server/prompts/README.md says how).
 // What is fixed is the answer format: code reads the answers.
 import { readFileSync, readdirSync, realpathSync } from 'node:fs'
 import { join, sep } from 'node:path'
-import type { FactoryConfig } from '../../shared/types.ts'
+import type { TigermilkConfig } from '../../shared/types.ts'
 
 interface Def {
   /** The file has two parts, the agent's role and the message, with a line `---` between them. */
@@ -42,7 +42,7 @@ export const PROMPTS = {
   helper: { needs: [] },
   'discussion-pr': { needs: ['discussion'], may: ['files'] },
   'discussion-task': { needs: ['discussion'], may: ['files', 'base'] },
-  // what Factory writes itself
+  // what Tigermilk writes itself
   commit: { needs: ['title'], may: ['summary', 'id'] },
   'pull-request': { needs: [], may: ['about', 'title', 'id'] },
   'pull-request-discussion': { needs: [], may: ['about', 'title'] },
@@ -61,7 +61,7 @@ export const DEFAULTS = Object.fromEntries(Object.keys(PROMPTS).map((id) => [id,
 export interface PromptSet {
   own: Partial<Record<PromptId, string>>
   steps: Record<string, string>
-  /** The files named under `instructions` in factory.yaml. */
+  /** The files named under `instructions` in tigermilk.yaml. */
   instructions?: string
 }
 
@@ -92,20 +92,27 @@ function repoFile(repoPath: string, path: string): string | undefined {
   }
 }
 
+/** The folder with a repo's own prompts. `.factory` is the name from before the app was called Tigermilk. */
+function ownPrompts(repoPath: string): { dir: string; files: string[] } {
+  for (const dir of ['.tigermilk/prompts', '.factory/prompts']) {
+    try {
+      return { dir, files: readdirSync(join(repoPath, dir)) }
+    } catch { /* not there */ }
+  }
+  return { dir: '.tigermilk/prompts', files: [] }
+}
+
 /**
- * The repo's prompts, from its main checkout like factory.yaml, never from a task's worktree: an agent can't
+ * The repo's prompts, from its main checkout like tigermilk.yaml, never from a task's worktree: an agent can't
  * change the instructions of its own task. A file with problems is not used.
  */
-export function read(repoPath: string, cfg?: Pick<FactoryConfig, 'steps' | 'instructions'>): { set: PromptSet; problems: string[] } {
+export function read(repoPath: string, cfg?: Pick<TigermilkConfig, 'steps' | 'instructions'>): { set: PromptSet; problems: string[] } {
   const set: PromptSet = { own: {}, steps: {} }
   const problems: string[] = []
-  let files: string[] = []
-  try {
-    files = readdirSync(join(repoPath, '.factory/prompts'))
-  } catch { /* no prompts of its own */ }
+  const { dir, files } = ownPrompts(repoPath)
   for (const f of files.sort()) {
     if (f.startsWith('.') || f === 'README.md') continue
-    const path = `.factory/prompts/${f}`
+    const path = `${dir}/${f}`
     const id = f.replace(/\.md$/, '')
     if (f.endsWith('.md') && RETIRED.includes(id)) continue
     if (!f.endsWith('.md') || !isPrompt(id)) {

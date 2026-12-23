@@ -6,11 +6,11 @@ import { addRepoAndPick, createTask, expectNoSideScroll, expectTapTargets, fixtu
 
 test('own step asks, the task goes on, and the log shows the prompt', async ({ page }, info) => {
   const { talk } = fixture(info)
-  const yaml = join(talk.pipe, 'factory.yaml')
+  const yaml = join(talk.pipe, 'tigermilk.yaml')
   const before = readFileSync(yaml, 'utf8')
-  mkdirSync(join(talk.pipe, '.factory/steps'), { recursive: true })
-  writeFileSync(join(talk.pipe, '.factory/steps/check.md'), 'Look for keys.\n')
-  appendFileSync(yaml, 'skip: [spec]\nsteps:\n  - { name: check-keys, prompt: .factory/steps/check.md }\n  - { name: docs-present, command: "test -f DOCS.md", on_fail: ask_me }\n')
+  mkdirSync(join(talk.pipe, '.tigermilk/steps'), { recursive: true })
+  writeFileSync(join(talk.pipe, '.tigermilk/steps/check.md'), 'Look for keys.\n')
+  appendFileSync(yaml, 'skip: [spec]\nsteps:\n  - { name: check-keys, prompt: .tigermilk/steps/check.md }\n  - { name: docs-present, command: "test -f DOCS.md", on_fail: ask_me }\n')
   try {
     await addRepoAndPick(page, talk)
     await createTask(page, `Own steps ${info.project.name}`)
