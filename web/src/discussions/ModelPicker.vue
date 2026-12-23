@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import QuietSelect from '@/shared/QuietSelect.vue'
+import { keepPick, type Pick } from './pick'
 import type { AgentModels, ProviderName } from '@shared/types'
-
-export interface Pick { agent: ProviderName; model: string; effort: string }
 
 /** Which model answers, with its version, and how hard it thinks. An empty model or effort is the default. */
 const props = defineProps<{ agents: AgentModels[] }>()
@@ -12,15 +11,19 @@ const pick = defineModel<Pick>({ required: true })
 const current = computed(() => props.agents.find((a) => a.agent === pick.value.agent))
 const modelOf = (a: AgentModels) => (a.agent === pick.value.agent && pick.value.model) || a.default
 const model = computed(() => current.value?.models.find((m) => m.value === modelOf(current.value!)))
+function set(p: Pick) {
+  pick.value = p
+  keepPick(p)
+}
 const chosen = computed({
   get: () => `${pick.value.agent} ${current.value ? modelOf(current.value) : ''}`,
   set: (v) => {
     const [agent, value] = v.split(' ') as [ProviderName, string]
     const efforts = props.agents.find((a) => a.agent === agent)?.models.find((m) => m.value === value)?.efforts
-    pick.value = { agent, model: value, effort: efforts?.includes(pick.value.effort) ? pick.value.effort : '' }
+    set({ agent, model: value, effort: efforts?.includes(pick.value.effort) ? pick.value.effort : '' })
   },
 })
-const effort = computed({ get: () => pick.value.effort, set: (v) => { pick.value = { ...pick.value, effort: v } } })
+const effort = computed({ get: () => pick.value.effort, set: (v) => set({ ...pick.value, effort: v }) })
 </script>
 
 <template>
