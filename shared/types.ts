@@ -557,6 +557,15 @@ export type ReplyPart =
   | { kind: 'html'; title: string; /** Address of the sealed page. */ url: string }
   | { kind: 'drawing' }
 
+/** A choice Claude asks for. You can also answer in your own words. */
+export interface Question {
+  question: string
+  /** A word or two that names it. */
+  header: string
+  multiSelect: boolean
+  options: { label: string; description: string }[]
+}
+
 export interface DiscussionMessage {
   id: number
   at: string

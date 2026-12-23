@@ -4,10 +4,11 @@
 
 FROM node:26-bookworm-slim AS build
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY package.json package-lock.json .npmrc ./
 RUN npm ci --ignore-scripts
 COPY . .
-RUN npx vite build web && npm prune --omit=dev --ignore-scripts
+# optional: the Agent SDK brings a claude of its own (300 MB); Factory runs the installed one.
+RUN npx vite build web && npm prune --omit=dev --omit=optional --ignore-scripts
 
 FROM node:26-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates openssh-client \

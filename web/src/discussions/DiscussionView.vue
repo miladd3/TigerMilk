@@ -21,7 +21,7 @@ const working = computed(() => discussion.value?.status === 'running')
 const openPr = computed(() => discussion.value?.pr?.state === 'open')
 const canPr = computed(() => !!discussion.value?.unpushed && !openPr.value && !discussion.value.prProblem)
 
-// The agent stays the same, because it holds the talk; its model can change between replies.
+// The agent stays the same, because it holds the talk; its model can change.
 const allModels = useModels(() => discussion.value?.repo.id)
 const models = computed(() => allModels.value.filter((a) => a.agent === discussion.value?.agent))
 const pick = computed({
@@ -106,7 +106,7 @@ watch(form, (f) => { if (f) void nextTick(toEnd) })
 
         <p v-if="discussion.unpushed && discussion.prProblem" class="discussion-view-meta">No pull request from here: {{ discussion.prProblem }}</p>
 
-        <DiscussionThread :discussion="discussion" @task="openForm('task', $event)" />
+        <DiscussionThread :discussion="discussion" @task="openForm('task', $event)" @answer="send($event, [])" />
 
         <p v-if="discussion.status === 'waiting_limit'" class="discussion-view-limit" role="status">
           Paused for the plan limit until {{ clock(discussion.limitUntil ?? 0) }}. It goes on by itself.

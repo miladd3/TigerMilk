@@ -9,7 +9,7 @@ import { strictSchema } from './schema.ts'
 import { isLimitMessage, parseResetTime } from './limits.ts'
 import { LimitError, type AgentRequest, type AgentResult, type Provider, type UsageReporter } from './types.ts'
 
-const TOOLS = {
+export const TOOLS = {
   none: [] as string[],
   read: ['Read', 'Grep', 'Glob'],
   edit: ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash'],
@@ -48,9 +48,89 @@ export function modelLabel(id: string): string {
 /** After its final answer the CLI normally exits at once; if it doesn't (it waits for a command still running), stop it. */
 const EXIT_GRACE_MS = 5000
 
+/** What a stopped answer ends with. */
+export function stopped(): Error {
+  const e = new Error('stopped')
+  e.name = 'AbortError'
+  return e
+}
+
 function describeTool(name: string, input: Record<string, any>): string {
   const target = input.file_path ?? input.path ?? input.pattern ?? input.command ?? input.query ?? input.url ?? ''
   return `${name} ${String(target).slice(0, 200)}`.trim()
+}
+
+/** Follows the events of one answer, from the CLI's output or from the Agent SDK. */
+export function readAnswer<T>(req: AgentRequest, report: UsageReporter) {
+  let sessionId = req.resume ?? ''
+  let result: Record<string, any> | undefined
+  let rejectedUntil: number | undefined
+  let lastText = ''
+  let tokens = 0
+  /** The main agent's last request: its input is what fills the context window. */
+  let last: Record<string, any> | undefined
+
+  return {
+    event(ev: Record<string, any>) {
+      if (ev.session_id && ev.session_id !== sessionId) {
+        sessionId = ev.session_id
+        req.onSession?.(sessionId)
+      }
+      if (ev.type === 'rate_limit_event' && ev.rate_limit_info) {
+        const info = ev.rate_limit_info
+        // The fullest window decides: its usage and its reset time go together.
+        const windows = (Object.values(info.unifiedWindows ?? {}) as { utilization?: number; resetsAt?: number }[])
+          .filter((w) => typeof w.utilization === 'number')
+          .sort((a, b) => b.utilization! - a.utilization!)
+        const top = windows[0]
+        const resetsAt = (top?.resetsAt ?? info.resetsAt) ? (top?.resetsAt ?? info.resetsAt) * 1000 : undefined
+        const limited = info.status === 'rejected'
+        if (limited) rejectedUntil = typeof info.resetsAt === 'number' ? info.resetsAt * 1000 : resetsAt
+        report('claude', { utilization: top ? top.utilization! * 100 : undefined, resetsAt, limited })
+      } else if (ev.type === 'stream_event') {
+        const d = ev.event?.delta
+        if (!ev.parent_tool_use_id && d?.type === 'text_delta' && d.text) req.onDelta?.(d.text)
+      } else if (ev.type === 'assistant') {
+        if (!ev.parent_tool_use_id && ev.message?.usage) last = ev.message
+        for (const c of ev.message?.content ?? []) {
+          if (c.type === 'text' && c.text) {
+            lastText = c.text
+            if (!req.schema || !/^\s*[{[]/.test(c.text)) req.onLog?.('text', c.text)
+          } else if (c.type === 'tool_use' && c.name !== 'AskUserQuestion') req.onLog?.('tool', describeTool(c.name, c.input ?? {}))
+        }
+      } else if (ev.type === 'result') {
+        result = ev
+        const u = ev.usage ?? {}
+        tokens += (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
+      }
+    },
+
+    /** The answer, once the CLI is done. Throws when there is none; `err` is what the CLI said about it. */
+    finish(code: number | null, err: string): AgentResult<T> {
+      const text: string = result?.result ?? result?.errors?.join('\n') ?? lastText
+      const message = String(text || err || `claude exited ${code}`)
+      // A finished, successful result is kept even if a rate-limit event said "rejected" along the way.
+      const failed = !result || result.is_error
+      if (failed && (rejectedUntil !== undefined || isLimitMessage(message))) {
+        throw new LimitError(`Plan limit reached: ${message.slice(0, 300)}`, rejectedUntil ?? parseResetTime(message), sessionId || undefined)
+      }
+      if (!result) throw new Error(`claude exited ${code}: ${(err || lastText).slice(0, 500)}`)
+      if (result.is_error) throw new Error(`claude error: ${message.slice(0, 500)}`)
+      const costUsd = Number(result.total_cost_usd ?? 0)
+      report('claude', {}, tokens)
+      let data = result.structured_output
+      if (req.schema && data === undefined) {
+        try {
+          data = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ''))
+        } catch {
+          throw new Error('claude did not return structured output')
+        }
+      }
+      const window = Object.entries<any>(result.modelUsage ?? {}).find(([name]) => last?.model && name.startsWith(last.model))?.[1].contextWindow
+      const filled = (last?.usage.input_tokens ?? 0) + (last?.usage.cache_read_input_tokens ?? 0) + (last?.usage.cache_creation_input_tokens ?? 0)
+      return { text, data: data as T, sessionId, tokens, costUsd, context: window ? (filled / window) * 100 : undefined }
+    },
+  }
 }
 
 export function createClaude(report: UsageReporter): Provider {
@@ -110,6 +190,7 @@ export function createClaude(report: UsageReporter): Provider {
       return new Promise((resolve, reject) => {
         const proc = spawn(env.claudeBin, claudeArgs(req), { cwd: req.cwd, env: childEnv, detached: true })
         track(proc)
+        const answer = readAnswer<T>(req, report)
         let settled = false
         let exitTimer: ReturnType<typeof setTimeout> | undefined
         const onAbort = () => {
@@ -117,20 +198,12 @@ export function createClaude(report: UsageReporter): Provider {
           settled = true
           clearTimeout(exitTimer)
           killGroup(proc)
-          const e = new Error('stopped')
-          e.name = 'AbortError'
-          reject(e)
+          reject(stopped())
         }
         if (req.signal?.aborted) queueMicrotask(onAbort)
         else req.signal?.addEventListener('abort', onAbort, { once: true })
         let buf = ''
         let err = ''
-        let sessionId = req.resume ?? ''
-        let result: Record<string, any> | undefined
-        let rejectedUntil: number | undefined
-        let lastText = ''
-        /** The main agent's last request: its input is what fills the context window. */
-        let last: Record<string, any> | undefined
 
         const handle = (line: string) => {
           let ev: Record<string, any>
@@ -139,40 +212,12 @@ export function createClaude(report: UsageReporter): Provider {
           } catch {
             return
           }
-          if (ev.session_id && ev.session_id !== sessionId) {
-            sessionId = ev.session_id
-            req.onSession?.(sessionId)
-          }
-          if (ev.type === 'rate_limit_event' && ev.rate_limit_info) {
-            const info = ev.rate_limit_info
-            // The fullest window decides: its usage and its reset time go together.
-            const windows = (Object.values(info.unifiedWindows ?? {}) as { utilization?: number; resetsAt?: number }[])
-              .filter((w) => typeof w.utilization === 'number')
-              .sort((a, b) => b.utilization! - a.utilization!)
-            const top = windows[0]
-            const resetsAt = (top?.resetsAt ?? info.resetsAt) ? (top?.resetsAt ?? info.resetsAt) * 1000 : undefined
-            const limited = info.status === 'rejected'
-            if (limited) rejectedUntil = typeof info.resetsAt === 'number' ? info.resetsAt * 1000 : resetsAt
-            report('claude', { utilization: top ? top.utilization! * 100 : undefined, resetsAt, limited })
-          } else if (ev.type === 'stream_event') {
-            const d = ev.event?.delta
-            if (!ev.parent_tool_use_id && d?.type === 'text_delta' && d.text) req.onDelta?.(d.text)
-          } else if (ev.type === 'assistant') {
-            if (!ev.parent_tool_use_id && ev.message?.usage) last = ev.message
-            for (const c of ev.message?.content ?? []) {
-              if (c.type === 'text' && c.text) {
-                lastText = c.text
-                if (!req.schema || !/^\s*[{[]/.test(c.text)) req.onLog?.('text', c.text)
-              } else if (c.type === 'tool_use') req.onLog?.('tool', describeTool(c.name, c.input ?? {}))
-            }
-          } else if (ev.type === 'result') {
-            result = ev
-            // The answer is in. Don't wait on anything the agent left running in the background.
-            exitTimer ??= setTimeout(() => {
-              req.onLog?.('status', 'The agent answered but left something running; Factory stopped it')
-              finish(null)
-            }, EXIT_GRACE_MS)
-          }
+          answer.event(ev)
+          // The answer is in. Don't wait on anything the agent left running in the background.
+          if (ev.type === 'result') exitTimer ??= setTimeout(() => {
+            req.onLog?.('status', 'The agent answered but left something running; Factory stopped it')
+            finish(null)
+          }, EXIT_GRACE_MS)
         }
 
         proc.stdout.on('data', (chunk) => {
@@ -200,30 +245,11 @@ export function createClaude(report: UsageReporter): Provider {
           // Also stops anything the agent started and left behind.
           killGroup(proc)
           if (buf.trim()) handle(buf.trim())
-          const text: string = result?.result ?? lastText
-          const message = String(text || err || `claude exited ${code}`)
-          // A finished, successful result is kept even if a rate-limit event said "rejected" along the way.
-          const failed = !result || result.is_error
-          if (failed && (rejectedUntil !== undefined || isLimitMessage(message))) {
-            return reject(new LimitError(`Plan limit reached: ${message.slice(0, 300)}`, rejectedUntil ?? parseResetTime(message), sessionId || undefined))
+          try {
+            resolve(answer.finish(code, err))
+          } catch (e) {
+            reject(e)
           }
-          if (!result) return reject(new Error(`claude exited ${code}: ${(err || lastText).slice(0, 500)}`))
-          if (result.is_error) return reject(new Error(`claude error: ${message.slice(0, 500)}`))
-          const u = result.usage ?? {}
-          const tokens = (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
-          const costUsd = Number(result.total_cost_usd ?? 0)
-          report('claude', {}, tokens)
-          let data = result.structured_output
-          if (req.schema && data === undefined) {
-            try {
-              data = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ''))
-            } catch {
-              return reject(new Error('claude did not return structured output'))
-            }
-          }
-          const window = Object.entries<any>(result.modelUsage ?? {}).find(([name]) => last?.model && name.startsWith(last.model))?.[1].contextWindow
-          const filled = (last?.usage.input_tokens ?? 0) + (last?.usage.cache_read_input_tokens ?? 0) + (last?.usage.cache_creation_input_tokens ?? 0)
-          resolve({ text, data: data as T, sessionId, tokens, costUsd, context: window ? (filled / window) * 100 : undefined })
         }
 
         // A CLI that exits before reading its prompt must not crash the server (EPIPE).

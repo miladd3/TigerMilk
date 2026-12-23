@@ -99,6 +99,22 @@ test('stop, redirect, make a task, delete', async ({ page }, info) => {
   await expect(page.getByLabel('Description')).toHaveValue('Never wait more than 8 s.')
   await page.getByRole('button', { name: 'Cancel' }).click()
 
+  // A question with one answer is one click; several are sent together.
+  const say = async (text: string) => { await page.getByLabel('Message the agent').fill(text); await page.getByRole('button', { name: 'Send' }).click() }
+  await say('Ask me first')
+  await page.getByRole('button', { name: /^Short/ }).click()
+  await expect(page.getByRole('button', { name: /^Short/ })).toBeDisabled()
+  await expect(page.getByRole('listitem').filter({ hasText: /^Short$/ })).toBeVisible()
+  await say('Ask me two things')
+  const card = page.getByRole('region', { name: 'Question' }).last()
+  await expect(card.getByRole('button', { name: 'Answer' })).toBeDisabled()
+  for (const o of [/^Long/, /^502/, /^Timeout/]) await card.getByRole('button', { name: o }).click()
+  await expectNoSideScroll(page)
+  if (isMobile(info)) await expectTapTargets(page)
+  if (process.env.ASK_SHOT) await page.screenshot({ path: `${process.env.ASK_SHOT}-${info.project.name}.png` })
+  await card.getByRole('button', { name: 'Answer' }).click()
+  await expect(page.getByText('Wait: Long Errors: 502, Timeout')).toBeVisible()
+
   const here = page.url()
   await page.getByRole('button', { name: 'Make a task' }).click()
   await expect(page.getByLabel('Title')).toHaveValue('Retry failed charges')

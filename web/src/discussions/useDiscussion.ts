@@ -64,7 +64,7 @@ export function useDiscussion(id: () => number) {
       await act(() => postJson(`${base()}/messages`, { text, images }))
       return !error.value
     },
-    /** From the next answer on; '' = the default. */
+    /** '' = the default. */
     setModel(model: string, effort: string) {
       // At once, so an effort picked right after the model doesn't send the old model back.
       if (discussion.value) Object.assign(discussion.value, { model, effort })

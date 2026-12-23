@@ -47,11 +47,77 @@ if (args[0] === '--version') {
   console.log('9.9.9 (fake claude)')
   process.exit(0)
 }
+// Kept open, as the Agent SDK does: each message is answered by a fake of its own in the same session.
 if (args.includes('--input-format')) {
   const efforts = ['low', 'medium', 'high', 'xhigh', 'max']
   const models = [['default', 'claude-opus-5-5'], ['opus', 'claude-opus-5-5'], ['sonnet', 'claude-sonnet-5'], ['haiku', 'claude-haiku-4-5-20251001']]
     .map(([value, resolvedModel]) => ({ value, resolvedModel, displayName: value, description: '', supportedEffortLevels: value === 'haiku' ? undefined : efforts }))
-  console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: '1', response: { commands: [], models } } }))
+  const say = (o: unknown) => process.stdout.write(JSON.stringify(o) + '\n')
+  const opt = Object.fromEntries(args.map((a) => a.split(/=(.*)/s).slice(0, 2)))
+  let session: string | undefined = opt['--resume']
+  let model: string = opt['--model']
+  let effort: string | undefined = opt['--effort']
+  let system = ''
+  let child: ReturnType<typeof spawn> | undefined
+  let asked: (() => void) | undefined
+  const queue: { uuid: string; text: string }[] = []
+
+  async function next() {
+    const m = queue.shift()
+    if (!m) return
+    say({ type: 'user', uuid: m.uuid, isReplay: true, message: { role: 'user', content: m.text }, parent_tool_use_id: null, session_id: session })
+    if (/ask me/i.test(m.text)) {
+      const q = (question: string, header: string, multiSelect: boolean, ...labels: string[]) => ({ question, header, multiSelect, options: labels.map((label) => ({ label, description: `Goes for ${label.toLowerCase()}.` })) })
+      const questions = [q('How long may a retry wait?', 'Wait', false, 'Short', 'Long'), ...(/ask me two/i.test(m.text) ? [q('Which errors count?', 'Errors', true, '502', 'Timeout')] : [])]
+      const answered = new Promise<void>((r) => (asked = r))
+      say({ type: 'control_request', request_id: `ask-${m.uuid}`, request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: { questions }, tool_use_id: 'ask' } })
+      await answered
+    }
+    const args = ['-p', '--tools', opt['--tools'], '--model', model, ...(effort ? ['--effort', effort] : []), '--include-partial-messages', '--append-system-prompt', system, ...(session ? ['--resume', session] : [])]
+    const c = child = spawn(process.execPath, [process.argv[1], ...args], { stdio: ['pipe', 'pipe', 'inherit'] })
+    const ended = new Promise((r) => c.once('exit', r))
+    c.stdin!.end(m.text)
+    let buf = ''
+    for await (const chunk of c.stdout!) {
+      buf += chunk
+      const lines = buf.split('\n')
+      buf = lines.pop()!
+      for (const l of lines) {
+        session = JSON.parse(l).session_id ?? session
+        console.log(l)
+      }
+    }
+    await ended
+    // A child that fails takes the whole CLI with it; one that was stopped does not.
+    if (c.exitCode && !c.killed) process.exit(c.exitCode)
+    child = undefined
+    void next()
+  }
+
+  let input = ''
+  for await (const chunk of process.stdin) {
+    input += chunk
+    const lines = input.split('\n')
+    input = lines.pop()!
+    for (const l of lines) {
+      const m = JSON.parse(l)
+      if (m.type === 'control_response') asked?.()
+      if (m.type === 'user') {
+        queue.push({ uuid: m.uuid, text: m.message.content })
+        if (!child && queue.length === 1) void next()
+      }
+      if (m.type !== 'control_request') continue
+      const r = m.request
+      if (r.subtype === 'initialize') system = r.appendSystemPrompt ?? ''
+      if (r.subtype === 'set_model') model = r.model
+      if (r.subtype === 'apply_flag_settings') effort = r.settings.effortLevel ?? undefined
+      say({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: r.subtype === 'initialize' ? { commands: [], models } : {} } })
+      if (r.subtype === 'interrupt' && child) {
+        child.kill()
+        say({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: [], session_id: session, usage: {}, total_cost_usd: 0 })
+      }
+    }
+  }
   process.exit(0)
 }
 const flag = (name: string) => {
@@ -79,7 +145,7 @@ const session = resume ?? randomUUID()
 const callsFile = join(dir, 'calls.jsonl')
 const previous = existsSync(callsFile) ? readFileSync(callsFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []
 const nth = previous.filter((c) => c.kind === kind).length + 1
-appendFileSync(callsFile, JSON.stringify({ provider: process.env.FAKE_PROVIDER ?? 'claude', kind, nth, args, cwd: process.cwd(), session, resume, apiKey: !!process.env.ANTHROPIC_API_KEY, secretEnv: Object.keys(process.env).filter((k) => /^(GITHUB_TOKEN|GH_TOKEN|FACTORY_PASSWORD|FACTORY_ANTHROPIC_API_KEY)$/.test(k)), prompt: prompt.slice(0, 4000) }) + '\n')
+appendFileSync(callsFile, JSON.stringify({ provider: process.env.FAKE_PROVIDER ?? 'claude', kind, nth, args, parent: process.ppid, cwd: process.cwd(), session, resume, apiKey: !!process.env.ANTHROPIC_API_KEY, secretEnv: Object.keys(process.env).filter((k) => /^(GITHUB_TOKEN|GH_TOKEN|FACTORY_PASSWORD|FACTORY_ANTHROPIC_API_KEY)$/.test(k)), prompt: prompt.slice(0, 4000) }) + '\n')
 
 const script: Step[] = existsSync(join(dir, 'script.json')) ? JSON.parse(readFileSync(join(dir, 'script.json'), 'utf8')) : []
 // Markers in the prompt (from a task title) script one task without touching script.json (used by Playwright):

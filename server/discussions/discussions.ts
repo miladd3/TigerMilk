@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import * as claude from '../agents/claude-live.ts'
 import * as connect from '../setup/connect.ts'
 import * as db from '../shared/db.ts'
 import * as git from '../shared/git.ts'
@@ -28,9 +29,10 @@ import { host } from '../shared/github.ts'
 import { HttpError } from '../repos/repos.ts'
 import { schedule } from '../agents/queue.ts'
 import { interactive, providers } from '../agents/index.ts'
-import { defaultModel } from '../agents/model.ts'
+import { defaultModel, modelOf } from '../agents/model.ts'
 import { LimitError, isSessionGone } from '../agents/types.ts'
 import { splitHtml, pageTitle } from '../../shared/html.ts'
+import { writeQuestions } from '../../shared/questions.ts'
 import type {
   Decision, Discussion, DiscussionChecks, DiscussionDetail, DiscussionMessage, DiscussionStatus, FactoryConfig, HandoffDraft,
   ProviderName, Repo, Task, TaskState,
@@ -72,10 +74,11 @@ function patch(id: number, p: Partial<Omit<Row, 'id'>>) {
   changed(id)
 }
 
-function add(id: number, role: MessageRow['role'], text: string) {
+function add(id: number, role: MessageRow['role'], text: string): number {
   const msg = db.run('INSERT INTO discussion_messages (discussion_id, role, text, answered, at) VALUES (?, ?, ?, ?, ?)', id, role, text, role === 'you' ? 0 : 1, db.now())
   if (role === 'agent') htmlcard.store(msg, text)
   changed(id)
+  return msg
 }
 
 /** One human action per discussion at a time. */
@@ -191,7 +194,16 @@ function promptFor(id: number, hasSession: boolean, note?: Note): { prompt: stri
   }
 }
 
-interface Turn { abort: AbortController; steered?: boolean; started?: boolean }
+const modelFor = (r: Row, cfg: FactoryConfig) =>
+  r.model ?? ((r.task_id && r.agent === cfg.agents.spec && cfg.models.spec) || defaultModel(cfg, r.agent))
+
+interface Turn {
+  abort: AbortController
+  steered?: boolean
+  started?: boolean
+  /** The last message the agent has got. */
+  upTo: number
+}
 const turns = new Map<number, Turn>()
 
 async function ensureWorktree(id: number): Promise<string> {
@@ -208,7 +220,7 @@ async function ensureWorktree(id: number): Promise<string> {
 
 /** Let the agent answer every open message. Never throws: problems end up in the discussion. */
 async function answer(id: number, note?: Note): Promise<void> {
-  const me: Turn = { abort: new AbortController() }
+  const me: Turn = { abort: new AbortController(), upTo: 0 }
   turns.set(id, me)
   const mine = () => turns.get(id) === me
   let again: Note | true | undefined
@@ -216,7 +228,6 @@ async function answer(id: number, note?: Note): Promise<void> {
   try {
     await stopChecks(id)
     const cwd = await ensureWorktree(id)
-    let upTo = 0
     await schedule({
       priority: 'discussion', provider: row(id).agent,
       start: async () => {
@@ -227,13 +238,15 @@ async function answer(id: number, note?: Note): Promise<void> {
         const repoPath = repos.byId(r.repo_id).path
         const cfg = await repos.config(repoPath)
         const own = prompts.read(repoPath).set
-        upTo = p.upTo
+        me.upTo = p.upTo
         const began = Date.now()
-        const { tokens, costUsd, context } = await providers[r.agent].run({
+        const { tokens, costUsd, context } = await (r.agent === 'claude' ? (req: claude.LiveRequest) => claude.run(id, req) : providers.codex.run)({
           cwd, persist: true, tools: r.task_id ? 'read' : 'discuss', system: prompts.text(own, r.task_id ? 'spec-chat' : 'discussion'),
           effort: r.effort ?? undefined,
-          modelName: r.model ?? ((r.task_id && r.agent === cfg.agents.spec && cfg.models.spec) || defaultModel(cfg, r.agent)), prompt: p.prompt, resume: r.session_id ?? undefined, signal: me.abort.signal,
+          modelName: modelFor(r, cfg), prompt: p.prompt, resume: r.session_id ?? undefined, signal: me.abort.signal,
           onSession: (s) => { if (mine()) db.run('UPDATE discussions SET session_id = ? WHERE id = ?', s, id) },
+          // A question about a spec is asked in words: that chat only answers.
+          onAsk: r.task_id ? undefined : (q) => { if (mine()) add(id, 'agent', writeQuestions(q)) },
           onDelta: (t) => { if (mine()) onDelta(id, t) },
           onLog: (kind, text) => {
             if (!mine()) return
@@ -242,12 +255,12 @@ async function answer(id: number, note?: Note): Promise<void> {
           },
         })
         const work: Work = { ms: Date.now() - began, tokens, costUsd, context }
-        if (mine()) db.run("UPDATE discussion_messages SET work = ? WHERE id = (SELECT MAX(id) FROM discussion_messages WHERE discussion_id = ? AND role = 'agent' AND id > ?)", JSON.stringify(work), id, upTo)
+        if (mine()) db.run("UPDATE discussion_messages SET work = ? WHERE id = (SELECT MAX(id) FROM discussion_messages WHERE discussion_id = ? AND role = 'agent' AND id > ?)", JSON.stringify(work), id, p.upTo)
       },
     })
     if (!mine()) return
     usage.succeeded(row(id).agent)
-    db.run('UPDATE discussion_messages SET answered = 1 WHERE discussion_id = ? AND id <= ?', id, upTo)
+    db.run('UPDATE discussion_messages SET answered = 1 WHERE discussion_id = ? AND id <= ?', id, me.upTo)
     // A message that came in just as the agent finished gets its own answer.
     if (promptFor(id, true).upTo) again = true
     else patch(id, { status: 'idle' })
@@ -322,10 +335,13 @@ function checkModel(input: { model?: unknown; effort?: unknown }): Pick<Row, 'mo
   return picked
 }
 
-/** From the next answer on. */
-export function setModel(id: number, input: { model?: unknown; effort?: unknown }): Discussion {
+/** Claude switches at once, also while it answers; codex from the next answer on. */
+export async function setModel(id: number, input: { model?: unknown; effort?: unknown }): Promise<Discussion> {
   patch(id, checkModel(input))
-  return toDiscussion(row(id))
+  const cfg = await repos.config(repos.byId(row(id).repo_id).path)
+  const r = row(id)
+  if (r.agent === 'claude') claude.setModel(id, modelOf('claude', { modelName: modelFor(r, cfg) }), r.effort ?? undefined)
+  return toDiscussion(r)
 }
 
 export async function create(input: { repoId: number; text: string; agent?: ProviderName; model?: string; effort?: string; images?: string[] }): Promise<Discussion> {
@@ -378,14 +394,17 @@ function notSpecChat(id: number) {
   if (row(id).task_id) throw new HttpError(409, 'this is the chat about a spec: approve the spec instead')
 }
 
-/** Say something. While the agent is answering, it is stopped and goes on with the message in mind. */
+/** Say something. While Claude answers, it reads this between two steps; codex is stopped and goes on with it in mind. */
 export async function send(id: number, input: unknown, images?: unknown): Promise<Discussion> {
   const text = checkText(input) + await saveImages(id, images)
   if (busy.has(id)) throw new HttpError(409, 'wait until the pull request is ready')
   const r = row(id)
-  add(id, 'you', text)
+  const msg = add(id, 'you', text)
   const turn = turns.get(id)
-  if (turn?.started) {
+  if (turn?.started && r.agent === 'claude') {
+    // When the reply just ended, answer() finds the message and starts the next one.
+    if (claude.steer(id, text)) turn.upTo = msg
+  } else if (turn?.started) {
     turn.steered = true
     turn.abort.abort()
   } else if (!turn && r.status !== 'waiting_limit') void answer(id)
@@ -576,6 +595,7 @@ export async function remove(id: number) {
   await exclusive(id, async () => {
     turns.get(id)?.abort.abort()
     turns.delete(id)
+    claude.close(id)
     limitResets.clear(id)
     await stopChecks(id)
     endLive(id)
