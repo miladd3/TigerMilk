@@ -11,3 +11,12 @@ Observed 2026-12-23 with claude 2.1.357 and SDK 0.3.357, against a local stand-i
 - AskUserQuestion comes in through `canUseTool`. Factory shows it and denies the call with "their answer is the next message". Nothing waits, so an open question takes no discussion slot and survives a restart.
 - `canUseTool` denies everything else. The tools in `allowedTools` never get there, so the limits are the same as with `claude -p`.
 - `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`: otherwise a finished background command starts a reply nobody asked for.
+
+Helpers are Claude's own subagents (the `Agent` tool), with one type that Factory defines. Observed the same way:
+
+- A helper gets exactly the tools of its definition. Bash is not one of them, because it can write; a call of `Write` answers "No such tool available". It can't start helpers either.
+- `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS=1` removes the built-in types. `general-purpose` can write, and is otherwise there next to ours. `fork`, a copy of the main agent with all its tools, stays, so a `PreToolUse` hook refuses every type but ours.
+- `CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY=4` is the cap: the fifth starts when one is done. It counts every tool that runs side by side, so also Claude's own reads.
+- With background tasks off, Claude waits for its helpers. A message with `priority: 'next'` is read when they are done.
+- `task_started` and `task_notification` carry the `tool_use_id` of the `Agent` call; the helper's own messages have it as `parent_tool_use_id`. `interrupt()` stops the helpers too.
+- `usage` in the result leaves helpers out, `modelUsage` counts them, for the session so far. So a reply's tokens are the difference; the first reply after a resume counts only the main agent.

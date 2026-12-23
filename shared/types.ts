@@ -566,12 +566,22 @@ export interface Question {
   options: { label: string; description: string }[]
 }
 
+/** An agent that Claude started to look into one thing. It only reads. */
+export interface Helper {
+  title: string
+  state: 'running' | 'completed' | 'failed' | 'stopped'
+  steps: string[]
+  /** What it told Claude at the end. */
+  report?: string
+}
+
 export interface DiscussionMessage {
   id: number
   at: string
   /** tool = one step ("Read src/a.ts"); note = something Factory did or saw. */
-  role: 'you' | 'agent' | 'tool' | 'note' | 'error'
+  role: 'you' | 'agent' | 'tool' | 'helper' | 'note' | 'error'
   parts: ReplyPart[]
+  helper?: Helper
   /** On the last message of a finished reply. */
   work?: { ms: number; tokens: number }
 }

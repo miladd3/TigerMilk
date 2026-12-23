@@ -140,7 +140,7 @@ test('a message redirects codex; stop ends it', async () => {
 
 test('Claude stays open: a message, another model and a stop need no restart', async () => {
   const { s, repoId } = await setup()
-  s.script([{ kind: 'discuss', nth: 1, sleepMs: 1500 }, { kind: 'discuss', nth: 3, sleepMs: 8000 }])
+  s.script([{ kind: 'discuss', nth: 1, sleepMs: 4000 }, { kind: 'discuss', nth: 3, sleepMs: 8000 }])
   const { id } = await start(s, repoId, 'Look into retries')
   await until(s, id, (d) => d.live.text)
   await say(s, id, 'Only for refunds')
@@ -182,6 +182,25 @@ test('Claude asks you to choose; the answer is your next message', async () => {
   await say(s, id, 'Short')
   await idle(s, id, 3)
   assert.equal(talk(s).at(-1).prompt.trim(), 'Short')
+})
+
+test('Claude starts helpers that only read; the chat shows what each one does', async () => {
+  const { s, repoId } = await setup()
+  s.script([{ kind: 'discuss', nth: 1, sleepMs: 1000 }, { kind: 'discuss', nth: 2, sleepMs: 8000 }])
+  const { id } = await start(s, repoId, 'Use helpers to look into retries')
+  const helpers = (d: DiscussionDetail) => d.messages.flatMap((m) => m.helper ?? [])
+  const at = (steps: string[], state: string, report?: string) => ({ state, steps, ...(report && { report }) })
+  let d = await until(s, id, (x) => helpers(x).filter((h) => h.steps.length).length === 2)
+  assert.deepEqual(helpers(d), [{ title: 'Find the retry code', ...at(['Grep retry'], 'running') }, { title: 'Find its tests', ...at(['Grep charge.test'], 'running') }])
+  d = await idle(s, id)
+  assert.deepEqual(helpers(d).map((h) => [h.state, h.report]), [['completed', 'It is in `src/billing/retry.ts:5`.'], ['failed', 'Ran out of time.']])
+  assert.deepEqual(d.messages.map((m) => m.role), ['you', 'helper', 'helper', 'agent'], 'their own talk stays out of the chat')
+  assert.equal(d.used!.tokens, 2150, 'their tokens count')
+
+  await say(s, id, 'Use helpers again')
+  await until(s, id, (x) => helpers(x).length === 4)
+  await s.api('POST', `/api/discussions/${id}/stop`)
+  assert.deepEqual(helpers(await get(s, id)).slice(2).map((h) => h.state), ['stopped', 'stopped'])
 })
 
 test('shows what the replies took, and answers with the picked model', async () => {

@@ -7,7 +7,7 @@ import { query, type EffortLevel, type Query, type SDKUserMessage } from '@anthr
 import * as usage from './usage.ts'
 import { env } from '../shared/env.ts'
 import { safeEnv } from '../shared/childenv.ts'
-import { TOOLS, readAnswer, stopped } from './claude.ts'
+import { TOOLS, readAnswer, spent, stopped } from './claude.ts'
 import { modelOf } from './model.ts'
 import { killGroup, track } from './procs.ts'
 import type { AgentRequest, AgentResult } from './types.ts'
@@ -29,6 +29,8 @@ interface Live {
   q: Query
   proc?: ChildProcess
   err: string
+  /** Tokens of the session so far, once the CLI has said so. */
+  spent?: number
   push: (text: string) => string
   model: string
   effort?: string
@@ -46,6 +48,15 @@ const STOP_GRACE_MS = 5000
 
 const ASKED = 'The question is on their screen. End your reply now, without repeating it. Their answer is the next message.'
 const REFUSED = 'Factory does not allow this here. Find another way, or tell them what you needed.'
+
+/** More wait for their turn. */
+const MAX_HELPERS = 4
+// They have no tool that writes or runs anything, so they can't get in the way of the main agent or each other.
+const HELPER = {
+  description: 'Looks into one thing in the code or on the web and reports back. It only reads. Use helpers when the owner asks for them, or when a big question splits into separate parts: start them all in one message, so they work at the same time. Each knows only what you write to it.',
+  prompt: 'You help another agent with one question about this repository. Look into it and report what you found: brief and concrete, with file paths and line numbers. Say what you could not find. You can only read.',
+  tools: [...TOOLS.read, 'WebSearch', 'WebFetch'],
+}
 
 function inbox() {
   const waiting: SDKUserMessage[] = []
@@ -70,17 +81,27 @@ function inbox() {
 
 function open(id: number, req: LiveRequest): Live {
   const { messages, push } = inbox()
-  const tools = TOOLS[req.tools]
+  const tools = req.onHelper ? [...TOOLS[req.tools], 'Agent'] : TOOLS[req.tools]
   const model = modelOf('claude', req)
   // query() starts the CLI right away, which fills in `proc`.
-  const live = { push, model, effort: req.effort, err: '' } as Live
+  const live = { push, model, effort: req.effort, err: '', spent: req.resume ? undefined : 0 } as Live
   live.q = query({
     prompt: messages,
     options: {
       cwd: req.cwd,
       pathToClaudeCodeExecutable: env.claudeBin,
       // No Factory secrets, and nothing that goes on by itself after the reply.
-      env: { ...safeEnv(), CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
+      env: {
+        ...safeEnv(), CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
+        // No built-in helpers: they can write. The limit counts all tools that run side by side.
+        CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS: '1', CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY: String(MAX_HELPERS),
+      },
+      agents: req.onHelper ? { helper: HELPER } : undefined,
+      // `fork`, a copy of the main agent with all its tools, is there even without the built-in helpers.
+      hooks: { PreToolUse: [{ matcher: 'Agent', hooks: [async (i) => {
+        if (i.hook_event_name !== 'PreToolUse' || (i.tool_input as { subagent_type?: string }).subagent_type === 'helper') return {}
+        return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Only the type "helper" is available here.' } }
+      }] }] },
       // The same limits as a run (claudeArgs).
       settingSources: [],
       strictMcpConfig: true,
@@ -116,6 +137,7 @@ function open(id: number, req: LiveRequest): Live {
         if (m.type === 'user' && m.uuid) live.reply?.unread.delete(m.uuid)
         live.reply?.answer.event(m)
         if (m.type !== 'result') continue
+        live.spent = spent(m)
         if (!live.reply) live.wound?.()
         // A message that came in too late for this reply gets one of its own right after.
         else if (!live.reply.unread.size) live.reply.done(0)
@@ -146,7 +168,7 @@ export async function run(id: number, req: LiveRequest): Promise<AgentResult> {
   const live = lives.get(id) ?? open(id, req)
   clearTimeout(live.idle)
   const reply = new Promise<AgentResult>((resolve, reject) => {
-    const answer = readAnswer(req, usage.report)
+    const answer = readAnswer(req, usage.report, live.spent)
     const done = (code: number | null) => {
       live.reply = undefined
       req.signal?.removeEventListener('abort', onAbort)

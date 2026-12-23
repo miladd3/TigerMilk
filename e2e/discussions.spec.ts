@@ -60,6 +60,25 @@ test('talk, see a page, open a pull request, merge', async ({ page, context }, i
   await expect(page.getByText(/^Merged PR #\d+$/)).toBeVisible()
 })
 
+test('helpers show what they do', async ({ page }, info) => {
+  await addRepoAndPick(page, fixture(info).chat)
+  await page.getByRole('link', { name: 'Discussions' }).click()
+  await page.getByLabel('Repository').selectOption({ label: `chat-${info.project.name}` })
+  await page.getByLabel('Start a discussion').fill('Use helpers to look into retries [fake:slow]')
+  await page.getByRole('button', { name: 'Start', exact: true }).click()
+  const helpers = page.getByRole('list', { name: 'Helpers' })
+  await expect(helpers.getByText('Grep retry').first()).toBeVisible()
+  await expect(helpers.locator('summary')).toHaveCount(2)
+  await expectNoSideScroll(page)
+  if (isMobile(info)) await expectTapTargets(page)
+
+  await helpers.getByText('Find the retry code').click()
+  await expect(helpers.locator('summary').first()).toContainText('Done', { timeout: 10_000 })
+  await expect(helpers.locator('summary').last()).toContainText('Failed')
+  await expect(helpers.getByText('It is in src/billing/retry.ts:5.')).toBeVisible()
+  await expectNoSideScroll(page)
+})
+
 test('stop, redirect, make a task, delete', async ({ page }, info) => {
   await addRepoAndPick(page, fixture(info).chat)
   await page.goto('/discussions')

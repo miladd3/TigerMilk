@@ -1,5 +1,5 @@
 // What the rest of the server knows about agents. Providers wrap the official CLIs (SPEC §8.1).
-import type { AgentModel, ProviderName } from '../../shared/types.ts'
+import type { AgentModel, Helper, ProviderName } from '../../shared/types.ts'
 
 /** discuss = edit, plus the web. */
 export type ToolMode = 'none' | 'read' | 'edit' | 'discuss'
@@ -25,6 +25,8 @@ export interface AgentRequest {
   onLog?: (kind: 'text' | 'tool' | 'status', text: string) => void
   /** Pieces of a text as it is written; the whole text still arrives through onLog. */
   onDelta?: (text: string) => void
+  /** News of an agent that this one started, by its id; `step` is one more thing it did. */
+  onHelper?: (id: string, news: Partial<Omit<Helper, 'steps'>> & { step?: string }) => void
   /** Called as soon as the session id is known, so a crash mid-run can still resume it. */
   onSession?: (id: string) => void
 }

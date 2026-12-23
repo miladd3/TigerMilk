@@ -8,13 +8,13 @@ import { renderMarkdown } from '@/shared/markdown'
 import { readQuestions } from '@shared/questions'
 import { splitTask } from '@shared/taskdraft'
 import { splitHtml } from '@shared/html'
-import type { DiscussionDetail, DiscussionMessage, HandoffDraft, Question } from '@shared/types'
+import type { DiscussionDetail, DiscussionMessage, HandoffDraft, Helper, Question } from '@shared/types'
 
-/** The talk: what you said, what the agent said (with its HTML cards), and its steps folded into one line. */
+/** The talk: what you said, what the agent said (with its HTML cards), and its steps folded into one line, and its helpers. */
 const props = defineProps<{ discussion: DiscussionDetail }>()
 const emit = defineEmits<{ task: [draft: HandoffDraft]; answer: [text: string] }>()
 
-type Item = { kind: 'message'; key: number; message: DiscussionMessage } | { kind: 'ask'; key: number; questions: Question[] } | { kind: 'steps'; key: number; steps: string[] }
+type Item = { kind: 'message'; key: number; message: DiscussionMessage } | { kind: 'ask'; key: number; questions: Question[] } | { kind: 'steps'; key: number; steps: string[] } | { kind: 'helpers'; key: number; helpers: Helper[] }
 
 const items = computed(() => {
   const out: Item[] = []
@@ -23,6 +23,8 @@ const items = computed(() => {
     const text = m.parts[0]?.kind === 'text' ? m.parts[0].text : ''
     const questions = m.role === 'agent' && readQuestions(text)
     if (questions) out.push({ kind: 'ask', key: m.id, questions })
+    else if (m.helper && last?.kind === 'helpers') last.helpers.push(m.helper)
+    else if (m.helper) out.push({ kind: 'helpers', key: m.id, helpers: [m.helper] })
     else if (m.role !== 'tool') out.push({ kind: 'message', key: m.id, message: m })
     else if (last?.kind === 'steps') last.steps.push(text)
     else out.push({ kind: 'steps', key: m.id, steps: [text] })
@@ -39,7 +41,13 @@ const lastSaid = computed(() => Math.max(0, ...props.discussion.messages.filter(
 const working = computed(() => props.discussion.status === 'running')
 /** The reply so far. A page shows once it is whole. */
 const live = computed(() => (working.value ? splitHtml(props.discussion.live.text, true) : []))
-const lastSteps = computed(() => items.value.at(-1)?.kind === 'steps')
+/** The last item already shows what goes on. */
+const busyItem = computed(() => {
+  const last = items.value.at(-1)
+  return last?.kind === 'steps' || (last?.kind === 'helpers' && last.helpers.some((h) => h.state === 'running'))
+})
+const HELPER = { completed: 'Done', failed: 'Failed', stopped: 'Stopped' }
+const doing = (h: Helper) => (h.state === 'running' ? h.steps.at(-1) ?? 'Starting' : HELPER[h.state])
 </script>
 
 <template>
@@ -56,6 +64,25 @@ const lastSteps = computed(() => items.value.at(-1)?.kind === 'steps')
             <li v-for="(s, j) in it.steps" :key="j">{{ s }}</li>
           </ul>
         </details>
+      </li>
+      <li v-else-if="it.kind === 'helpers'" class="discussion-thread-item">
+        <ul class="discussion-thread-helpers" aria-label="Helpers">
+          <li v-for="(h, j) in it.helpers" :key="j">
+            <details class="discussion-thread-steps">
+              <summary class="discussion-thread-steps-head">
+                <span class="discussion-thread-dot" :class="h.state === 'running' ? 'discussion-thread-pulse' : `discussion-thread-dot--${h.state}`" aria-hidden="true" />
+                <span class="discussion-thread-helper-title">{{ h.title }}</span>
+                <span class="discussion-thread-steps-last">{{ doing(h) }}</span>
+              </summary>
+              <div class="discussion-thread-helper-body">
+                <ul class="discussion-thread-steps-list">
+                  <li v-for="(s, k) in h.steps" :key="k">{{ s }}</li>
+                </ul>
+                <div v-if="h.report" class="discussion-thread-text" v-html="renderMarkdown(h.report)" />
+              </div>
+            </details>
+          </li>
+        </ul>
       </li>
       <li v-else-if="it.kind === 'ask'" class="discussion-thread-item">
         <AskCard :questions="it.questions" :answered="lastSaid > it.key" @answer="emit('answer', $event)" />
@@ -86,7 +113,7 @@ const lastSteps = computed(() => items.value.at(-1)?.kind === 'steps')
         <div v-if="p.kind === 'text'" class="discussion-thread-text" v-html="renderMarkdown(p.text)" />
         <p v-else class="discussion-thread-drawing"><span class="discussion-thread-pulse" aria-hidden="true" />Drawing a page…</p>
       </template>
-      <p v-if="!live.length && !lastSteps" class="discussion-thread-drawing" role="status">
+      <p v-if="!live.length && !busyItem" class="discussion-thread-drawing" role="status">
         <span class="discussion-thread-pulse" aria-hidden="true" />{{ discussion.agent }} is thinking…
       </p>
     </li>
@@ -131,10 +158,18 @@ const lastSteps = computed(() => items.value.at(-1)?.kind === 'steps')
 .discussion-thread-steps-more { flex: none; opacity: 0.7; }
 .discussion-thread-steps-list { margin: var(--space-1) 0 0; padding: 0; font-family: var(--font-code); line-height: 1.7; list-style: none; overflow-wrap: anywhere; }
 
+.discussion-thread-helpers { display: flex; flex-direction: column; margin: 0; padding: var(--space-2) var(--space-4); background: var(--color-surface-2); list-style: none; }
+.discussion-thread-helpers .discussion-thread-steps-head { min-height: 32px; }
+.discussion-thread-helper-title { flex: none; max-width: 60%; overflow: hidden; color: var(--color-text); text-overflow: ellipsis; white-space: nowrap; }
+.discussion-thread-helper-body { display: flex; flex-direction: column; gap: var(--space-3); padding: 0 0 var(--space-3) var(--space-4); color: var(--color-text); }
+.discussion-thread-dot { flex: none; width: 8px; height: 8px; background: var(--color-text-muted); }
+.discussion-thread-dot--completed { background: var(--color-ok); }
+.discussion-thread-dot--failed { background: var(--color-important); }
+
 .discussion-thread-drawing { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-sm); color: var(--color-text-muted); }
 .discussion-thread-pulse { flex: none; width: 8px; height: 8px; background: var(--color-select); animation: discussion-thread-pulse 1.4s ease-in-out infinite; }
 @keyframes discussion-thread-pulse { 50% { opacity: 0.25; } }
 @media (max-width: 760px), (pointer: coarse) {
-  .discussion-thread-steps-head { min-height: 36px; }
+  .discussion-thread-steps-head, .discussion-thread-helpers .discussion-thread-steps-head { min-height: 36px; }
 }
 </style>
