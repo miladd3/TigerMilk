@@ -40,6 +40,13 @@
   --color-ok-soft: #e4f4ea;
   --color-warn: #b7791f;
   --color-warn-soft: #fbf1de;
+  /* The board: one color per stage. The soft one marks a card that waits for you. */
+  --color-stage-spec: #7a3fc4;
+  --color-stage-spec-soft: #f4edfc;
+  --color-stage-build: #a65a00;
+  --color-stage-build-soft: #fdf1e0;
+  --color-stage-review: #0b7a75;
+  --color-stage-review-soft: #e3f5f3;
   /* Dims the page behind a drawer or bottom sheet. */
   --color-scrim: rgb(0 0 0 / 0.35);
 
@@ -81,6 +88,12 @@
     --color-ok-soft: #17301f;
     --color-warn: #e8b04b;
     --color-warn-soft: #342812;
+    --color-stage-spec: #c3a0ff;
+    --color-stage-spec-soft: #261d38;
+    --color-stage-build: #f0b160;
+    --color-stage-build-soft: #33260f;
+    --color-stage-review: #5fd0c8;
+    --color-stage-review-soft: #12302e;
     --color-scrim: rgb(0 0 0 / 0.55);
 
     --color-line-added: #16291c;

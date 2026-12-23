@@ -25,6 +25,8 @@ test('edit the spec, steer the build, send fixes, continue', async ({ page }, in
   // #1: type while the agent works; it stops, reads it, and goes on in the same session.
   const box = page.getByLabel('Message the agent')
   await expect(box).toHaveAttribute('placeholder', /Steer the build/, { timeout: 15_000 })
+  // Before its first words the agent has no session yet: it would start over instead of going on.
+  await expect(page.getByText('Reading the code before changing it.').first()).toBeVisible()
   await box.fill('Keep helper pure, no logging')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(page.getByText('Sent to the agent while it worked')).toBeVisible()

@@ -19,6 +19,7 @@ async function toggleNotify() {
     <RouterLink to="/" class="app-bar-logo" aria-label="TigerMilk home">T</RouterLink>
     <nav class="app-bar-nav">
       <RouterLink to="/" class="app-bar-link" exact-active-class="app-bar-link--active">Home</RouterLink>
+      <RouterLink to="/board" class="app-bar-link" active-class="app-bar-link--active">Board</RouterLink>
       <RouterLink to="/discussions" class="app-bar-link" active-class="app-bar-link--active">Discussions</RouterLink>
       <RouterLink to="/review/new" class="app-bar-link" active-class="app-bar-link--active">Review</RouterLink>
       <RouterLink v-if="settingsTo" :to="settingsTo" class="app-bar-link" active-class="app-bar-link--active">Settings</RouterLink>
@@ -90,7 +91,7 @@ async function toggleNotify() {
 @media (max-width: 480px) {
   .app-bar-logo { display: none; }
   .app-bar-nav { flex: 1; justify-content: space-between; }
-  .app-bar-link { padding: 0 var(--space-2); }
+  .app-bar-link { padding: 0 6px; }
 }
 @media (max-width: 760px), (pointer: coarse) {
   .app-bar-logo { width: 36px; height: 36px; }

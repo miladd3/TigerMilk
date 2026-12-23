@@ -1,17 +1,17 @@
 import { onUnmounted, ref } from 'vue'
 import { getJson, postJson } from '@/shared/http'
 import { useServerEvents } from '@/shared/useServerEvents'
-import type { Task } from '@shared/types'
+import type { Task, TaskListItem } from '@shared/types'
 
 /** The tasks of every repo, kept fresh by server events. */
 export function useTasks() {
-  const tasks = ref<Task[]>([])
+  const tasks = ref<TaskListItem[]>([])
   const error = ref<string | null>(null)
   let pending: ReturnType<typeof setTimeout> | undefined
 
   async function load() {
     try {
-      tasks.value = await getJson<Task[]>('/tasks')
+      tasks.value = await getJson<TaskListItem[]>('/tasks')
       error.value = null
     } catch (e) {
       error.value = (e as Error).message
@@ -33,5 +33,11 @@ export function useTasks() {
     return t
   }
 
-  return { tasks, error, create }
+  /** Start a task from the backlog. */
+  async function start(id: number) {
+    await postJson<Task>(`/tasks/${id}/start`)
+    await load()
+  }
+
+  return { tasks, error, create, start }
 }
