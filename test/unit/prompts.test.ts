@@ -41,13 +41,18 @@ test('a repo replaces a prompt; mistakes are reported and the default stays', ()
     '.factory/prompts/speck.md': 'x',
     '.factory/prompts/README.md': 'ours',
     '.factory/steps/a.md': 'Look.\n',
+    'CLAUDE.md': 'We use Vue.\n',
   })
   const outside = join(mkdtempSync(join(tmpdir(), 'outside-')), 'secret')
   writeFileSync(outside, 'secret')
   symlinkSync(outside, join(repo, '.factory/prompts/discussion.md'))
   const step = { name: 'a', after: 'implement', tools: 'read', on_fail: 'implement' } as const
-  const { set, problems } = read(repo, [{ ...step, prompt: '.factory/steps/a.md' }, { ...step, name: 'b', prompt: '.factory/steps/b.md' }])
-  assert.deepEqual(set, { own: { why: 'Why {{file}}? {{diff}}\n' }, steps: { a: 'Look.' } })
+  const { set, problems } = read(repo, {
+    steps: [{ ...step, prompt: '.factory/steps/a.md' }, { ...step, name: 'b', prompt: '.factory/steps/b.md' }],
+    instructions: ['CLAUDE.md', 'docs/none.md'],
+  })
+  assert.deepEqual(set, { own: { why: 'Why {{file}}? {{diff}}\n' }, steps: { a: 'Look.' }, instructions: 'CLAUDE.md:\nWe use Vue.' })
+  assert.match(fill(set, 'ai-review').system!, /^You review a change[\s\S]*\n\nThe owner's instructions for this repository:\n\nCLAUDE\.md:\nWe use Vue\.$/)
   const all = problems.join('\n')
   assert.match(all, /ai-review\.md: a line with only ---/)
   assert.match(all, /ai-review\.md: \{\{diff\}\} is missing/)
@@ -55,5 +60,6 @@ test('a repo replaces a prompt; mistakes are reported and the default stays', ()
   assert.match(all, /speck\.md: there is no prompt with this name/)
   assert.match(all, /discussion\.md: can't be read/)
   assert.match(all, /steps\.b: \.factory\/steps\/b\.md does not exist/)
-  assert.equal(problems.length, 6)
+  assert.match(all, /instructions: docs\/none\.md does not exist/)
+  assert.equal(problems.length, 7)
 })

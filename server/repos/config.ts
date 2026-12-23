@@ -1,7 +1,8 @@
 // factory.yaml (SPEC §7): read, validate and classify files.
 import { matchesGlob } from 'node:path'
 import { parseDocument } from 'yaml'
-import type { FactoryConfig, FileClass, ImportanceRule, PipelineStep, ProviderName } from '../../shared/types.ts'
+import { ALL_TOOLS, SAFE_TOOLS, TOOLS } from '../agents/types.ts'
+import type { AgentRole, FactoryConfig, FileClass, ImportanceRule, PipelineStep, ProviderName } from '../../shared/types.ts'
 
 export const DEFAULT_YAML = `version: 1
 
@@ -10,8 +11,13 @@ agents:
   spec: claude
   implement: claude
   review: claude           # set to codex for a second opinion from a different model
-  # Choose a model with the long form:  spec: { use: claude, model: opus }
-  # fast_model: haiku      # for the explanations on the review page
+  # discussion: claude     # a new discussion, until you pick another one there
+  # explain: claude        # the summary and the notes on the review page
+  # Choose a model and how hard it thinks with the long form:
+  # implement: { use: claude, model: opus, effort: high }
+
+# Files of this repo that every agent gets as instructions.
+# instructions: [CLAUDE.md]
 
 spec:
   format: html             # html (a page with diagrams) | md
@@ -42,10 +48,12 @@ gates:
 
 verify:
   commands: []
+  # timeout: 10m           # for each command
 
 git:
   host: github
   branch_prefix: factory/
+  # merge_method: merge    # merge | squash | rebase, for pull requests on GitHub
 
 # Your own steps, after implement or after verify. Prompts are Markdown files in this repo.
 # steps:
@@ -60,16 +68,35 @@ git:
 # preview:
 #   command: npm run dev -- --port $PORT --host 0.0.0.0
 #   path: /
+#   timeout: 2m            # how long it may take to start
+
+# discussions:
+#   helpers: 4               # how many helpers may read along at once; 0 = none
+
+# What Claude may use. Codex has a sandbox of its own instead.
+# tools:
+#   read: [Read, Grep, Glob]                       # spec, AI review, Ask, steps that read
+#   edit: [Read, Grep, Glob, Edit, Write, Bash]    # writing the code, steps that edit
+#   discuss: [Read, Grep, Glob, Edit, Write, Bash, WebSearch, WebFetch]
+#   helper: [Read, Grep, Glob, WebSearch, WebFetch]
+
+# The words agents get, and the texts of commits and pull requests, are files too:
+# https://github.com/miladd3/factory/blob/main/server/prompts/README.md
 `
 
 const PROVIDERS = ['claude', 'codex'] as const
+const ROLES = ['default', 'spec', 'implement', 'review', 'discussion', 'explain'] as const
 const CLASSES = ['important', 'boring'] as const
 
 function defaults(): FactoryConfig {
   return {
     version: 1,
-    agents: { default: 'claude', spec: 'claude', implement: 'claude', review: 'claude' },
+    agents: { default: 'claude', spec: 'claude', implement: 'claude', review: 'claude', discussion: 'claude', explain: 'claude' },
     models: {},
+    efforts: {},
+    instructions: [],
+    tools: { read: TOOLS.read, edit: TOOLS.edit, discuss: TOOLS.discuss, helper: TOOLS.helper },
+    discussions: { helpers: 4 },
     steps: [],
     skip: [],
     spec: { format: 'html' },
@@ -87,7 +114,7 @@ function defaults(): FactoryConfig {
     },
     gates: { spec_approval: true, code_review: 'important_only', merge: 'human' },
     verify: { commands: [] },
-    git: { host: 'github', branch_prefix: 'factory/' },
+    git: { host: 'github', branch_prefix: 'factory/', merge_method: 'merge' },
     preview: { command: null, path: '/' },
   }
 }
@@ -104,6 +131,32 @@ function num(v: unknown, where: string, problems: string[], min: number, max: nu
   if (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max) return v
   problems.push(`${where}: expected a number from ${min} to ${max}, got ${JSON.stringify(v)}`)
   return undefined
+}
+
+const UNITS = { s: 1000, m: 60_000, h: 3_600_000 }
+/** "90s", "10m" or "1h" → ms. At most a day. */
+function duration(v: unknown, where: string, problems: string[]): number | undefined {
+  if (v === undefined || v === null) return undefined
+  const m = typeof v === 'string' ? v.trim().match(/^(\d+)\s*([smh])$/) : null
+  const ms = m ? Number(m[1]) * UNITS[m[2] as keyof typeof UNITS] : 0
+  if (ms > 0 && ms <= 24 * UNITS.h) return ms
+  problems.push(`${where}: expected a time like 90s, 10m or 1h, got ${JSON.stringify(v)}`)
+  return undefined
+}
+
+function list(v: unknown, where: string, problems: string[], ok: (s: string) => boolean, expected: string): string[] | undefined {
+  if (v === undefined || v === null) return undefined
+  if (Array.isArray(v) && v.every((s) => typeof s === 'string' && ok(s))) return v
+  problems.push(`${where}: expected ${expected}, got ${JSON.stringify(v)}`)
+  return undefined
+}
+
+/** A section of the file. */
+function mapping(v: unknown, where: string, known: string[], problems: string[]): Record<string, unknown> {
+  if (v === undefined || v === null) return {}
+  if (typeof v !== 'object' || Array.isArray(v)) return problems.push(`${where}: expected a mapping with ${known.join(', ')}`), {}
+  unknownKeys(v, known, where, problems)
+  return v as Record<string, unknown>
 }
 
 /** "85%", 85 or 0.85 → 85. */
@@ -129,11 +182,18 @@ export function modelName(v: unknown, where: string, problems: string[]): string
   return undefined
 }
 
+function effortName(v: unknown, where: string, problems: string[]): string | undefined {
+  if (v === undefined || v === null) return undefined
+  if (typeof v === 'string' && /^[a-z]+$/.test(v)) return v
+  problems.push(`${where}: expected an effort like low, medium or high, got ${JSON.stringify(v)}`)
+  return undefined
+}
+
 function unknownKeys(v: object, known: string[], where: string, problems: string[]) {
   for (const k of Object.keys(v)) if (!known.includes(k)) problems.push(`${where}: unknown key ${k} (${known.join(', ')})`)
 }
 
-const STEP_KEYS = ['name', 'after', 'prompt', 'command', 'agent', 'model', 'tools', 'on_fail']
+const STEP_KEYS = ['name', 'after', 'prompt', 'command', 'agent', 'model', 'effort', 'tools', 'on_fail']
 
 function steps(raw: unknown, problems: string[]): PipelineStep[] {
   if (raw === undefined || raw === null) return []
@@ -154,6 +214,7 @@ function steps(raw: unknown, problems: string[]): PipelineStep[] {
       on_fail: oneOf(s.on_fail, ['implement', 'ask_me'] as const, `${at}.on_fail`, problems) ?? 'implement',
       agent: oneOf(s.agent, PROVIDERS, `${at}.agent`, problems),
       model: modelName(s.model, `${at}.model`, problems),
+      effort: effortName(s.effort, `${at}.effort`, problems),
     }
     if (!s.prompt === !s.command) problems.push(`${at}: give it a prompt or a command`)
     else if (s.command) {
@@ -176,20 +237,37 @@ export function validate(raw: unknown): { config: FactoryConfig; problems: strin
   const r = raw as Record<string, any>
   if (r.version !== undefined && r.version !== 1) problems.push(`version: only version 1 is supported`)
 
-  const a = r.agents ?? {}
-  // `spec: claude`, or `spec: { use: claude, model: opus }`.
-  const agent = (k: 'default' | 'spec' | 'implement' | 'review'): ProviderName | undefined => {
+  const section = (name: string, known: string[]): any => mapping(r[name], name, known, problems)
+  unknownKeys(r, ['version', 'agents', 'instructions', 'spec', 'limits', 'importance', 'gates', 'verify', 'git', 'steps', 'skip', 'preview', 'discussions', 'tools'], 'factory.yaml', problems)
+
+  const a = section('agents', [...ROLES, 'fast_model'])
+  // `spec: claude`, or `spec: { use: claude, model: opus, effort: high }`.
+  const agent = (k: AgentRole): ProviderName | undefined => {
     const v = a[k]
     if (!v || typeof v !== 'object' || Array.isArray(v)) return oneOf(v, PROVIDERS, `agents.${k}`, problems)
-    unknownKeys(v, ['use', 'model'], `agents.${k}`, problems)
+    unknownKeys(v, ['use', 'model', 'effort'], `agents.${k}`, problems)
     const model = modelName(v.model, `agents.${k}.model`, problems)
-    if (model) cfg.models[k] = model
+    if (model) cfg.models[k === 'explain' ? 'fast' : k] = model
+    const effort = effortName(v.effort, `agents.${k}.effort`, problems)
+    if (effort) cfg.efforts[k] = effort
     return oneOf(v.use, PROVIDERS, `agents.${k}.use`, problems)
   }
-  cfg.agents.default = agent('default') ?? cfg.agents.default
-  for (const k of ['spec', 'implement', 'review'] as const) cfg.agents[k] = agent(k) ?? (a.default ? cfg.agents.default : cfg.agents[k])
+  // The older way to say `explain: { use: …, model: haiku }`.
   const fast = modelName(a.fast_model, 'agents.fast_model', problems)
   if (fast) cfg.models.fast = fast
+  cfg.agents.default = agent('default') ?? cfg.agents.default
+  for (const k of ROLES.slice(1)) cfg.agents[k] = agent(k) ?? (a.default ? cfg.agents.default : cfg.agents[k])
+
+  cfg.instructions = list(r.instructions, 'instructions', problems,
+    (p) => !!p && !p.startsWith('/') && !p.split('/').includes('..'), 'a list of files in this repo, like [CLAUDE.md]')?.map((p) => p.replace(/^(\.\/)+/, '')) ?? []
+  const t = section('tools', Object.keys(cfg.tools))
+  for (const k of ['read', 'edit', 'discuss', 'helper'] as const) {
+    // What only reads must stay unable to write: its changes would reach nobody's review.
+    const allowed = k === 'read' || k === 'helper' ? SAFE_TOOLS : ALL_TOOLS
+    cfg.tools[k] = list(t[k], `tools.${k}`, problems, (x) => allowed.includes(x), `a list with any of ${allowed.join(', ')}`) ?? cfg.tools[k]
+  }
+  const d = section('discussions', ['helpers'])
+  cfg.discussions.helpers = num(d.helpers, 'discussions.helpers', problems, 0, 16) ?? cfg.discussions.helpers
 
   cfg.steps = steps(r.steps, problems)
   if (r.skip !== undefined && r.skip !== null) {
@@ -197,14 +275,12 @@ export function validate(raw: unknown): { config: FactoryConfig; problems: strin
     else problems.push('skip: expected a list, like [spec]')
   }
 
-  const sp = r.spec ?? {}
-  if (typeof sp !== 'object' || Array.isArray(sp)) problems.push('spec: expected a mapping with format')
-  else cfg.spec.format = oneOf(sp.format, ['html', 'md'] as const, 'spec.format', problems) ?? cfg.spec.format
+  cfg.spec.format = oneOf(section('spec', ['format']).format, ['html', 'md'] as const, 'spec.format', problems) ?? cfg.spec.format
 
-  const l = r.limits ?? {}
+  const l = section('limits', ['max_parallel_runs', 'reserve_for_review', 'max_retries', 'on_limit', 'api_key_monthly_cap'])
   cfg.limits.max_parallel_runs = num(l.max_parallel_runs, 'limits.max_parallel_runs', problems, 1, 16) ?? cfg.limits.max_parallel_runs
   cfg.limits.reserve_for_review = percent(l.reserve_for_review, 'limits.reserve_for_review', problems) ?? cfg.limits.reserve_for_review
-  // Older files may still say on_limit: wait, which is what always happens now.
+  // Older files may still have a monthly cap, which does nothing, and on_limit: wait, which is what always happens now.
   if (l.on_limit !== undefined && l.on_limit !== 'wait') problems.push('limits.on_limit: Factory now always waits for the plan limit to reset; remove this line')
   cfg.limits.max_retries = num(l.max_retries, 'limits.max_retries', problems, 0, 20) ?? cfg.limits.max_retries
 
@@ -231,38 +307,32 @@ export function validate(raw: unknown): { config: FactoryConfig; problems: strin
     cfg.importance.rules = rules
   }
 
-  const g = r.gates ?? {}
+  const g = section('gates', ['spec_approval', 'code_review', 'merge'])
   cfg.gates.spec_approval = bool(g.spec_approval, 'gates.spec_approval', problems) ?? cfg.gates.spec_approval
   cfg.gates.code_review = oneOf(g.code_review, ['all', 'important_only', 'off'] as const, 'gates.code_review', problems) ?? cfg.gates.code_review
   if (g.merge !== undefined && g.merge !== 'human') problems.push('gates.merge: only "human" is supported')
 
-  const v = r.verify ?? {}
+  const v = section('verify', ['commands', 'timeout'])
   if (v.commands !== undefined) {
     if (Array.isArray(v.commands) && v.commands.every((c: unknown) => typeof c === 'string' && c.trim())) cfg.verify.commands = v.commands
     else problems.push('verify.commands: expected a list of non-empty shell commands')
   }
+  cfg.verify.timeout = duration(v.timeout, 'verify.timeout', problems)
 
-  const gi = r.git ?? {}
+  const gi = section('git', ['host', 'branch_prefix', 'merge_method'])
+  cfg.git.merge_method = oneOf(gi.merge_method, ['merge', 'squash', 'rebase'] as const, 'git.merge_method', problems) ?? cfg.git.merge_method
   cfg.git.host = oneOf(gi.host, ['github', 'none'] as const, 'git.host', problems) ?? cfg.git.host
   if (gi.branch_prefix !== undefined) {
     if (typeof gi.branch_prefix === 'string' && /^[\w./-]*$/.test(gi.branch_prefix)) cfg.git.branch_prefix = gi.branch_prefix
     else problems.push('git.branch_prefix: letters, digits, "/", ".", "-" and "_" only')
   }
 
-  const pv = r.preview
-  if (pv !== undefined && pv !== null) {
-    if (typeof pv !== 'object' || Array.isArray(pv)) problems.push('preview: expected a mapping with command and path')
-    else {
-      if (pv.command !== undefined && pv.command !== null) {
-        if (typeof pv.command === 'string' && pv.command.trim()) cfg.preview.command = pv.command.trim()
-        else problems.push('preview.command: expected a shell command')
-      }
-      if (pv.path !== undefined) {
-        if (typeof pv.path === 'string' && pv.path.startsWith('/')) cfg.preview.path = pv.path
-        else problems.push('preview.path: expected a path starting with /')
-      }
-    }
-  }
+  const pv = section('preview', ['command', 'path', 'timeout'])
+  if (typeof pv.command === 'string' && pv.command.trim()) cfg.preview.command = pv.command.trim()
+  else if (pv.command !== undefined && pv.command !== null) problems.push('preview.command: expected a shell command')
+  if (typeof pv.path === 'string' && pv.path.startsWith('/')) cfg.preview.path = pv.path
+  else if (pv.path !== undefined) problems.push('preview.path: expected a path starting with /')
+  cfg.preview.timeout = duration(pv.timeout, 'preview.timeout', problems)
   return { config: cfg, problems }
 }
 
@@ -278,7 +348,7 @@ const STEERING = /^(factory\.yaml$|\.factory\/)/
 
 export function classify(path: string, cfg: FactoryConfig): { class: FileClass; source: 'rule' | 'default' } {
   // No rule can hide a change to the rules.
-  if (STEERING.test(path)) return { class: 'important', source: 'rule' }
+  if (STEERING.test(path) || cfg.instructions.includes(path)) return { class: 'important', source: 'rule' }
   for (const r of cfg.importance.rules) if (matchesGlob(path, r.path)) return { class: r.class, source: 'rule' }
   return { class: cfg.importance.default, source: 'default' }
 }

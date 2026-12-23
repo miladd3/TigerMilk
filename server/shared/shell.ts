@@ -8,7 +8,7 @@ import type { VerifyResult } from '../../shared/types.ts'
  * The command runs agent-written code, so it gets no Factory secrets, and it runs in its own
  * process group: a timeout or a cancel kills everything it started (test runners, servers), not just `sh`.
  */
-function sh(cmd: string, cwd: string, signal: AbortSignal): Promise<VerifyResult> {
+function sh(cmd: string, cwd: string, signal: AbortSignal, timeout: number): Promise<VerifyResult> {
   return new Promise((resolve) => {
     const p = spawn('sh', ['-c', cmd], { cwd, detached: true, env: safeEnv({ CI: '1' }) })
     let out = ''
@@ -24,7 +24,7 @@ function sh(cmd: string, cwd: string, signal: AbortSignal): Promise<VerifyResult
     const timer = setTimeout(() => {
       timedOut = true
       killGroup()
-    }, env.verifyTimeoutMs)
+    }, timeout)
     signal.addEventListener('abort', killGroup, { once: true })
     p.on('error', (e) => { out += `\n${e.message}` })
     p.on('exit', () => {
@@ -37,7 +37,7 @@ function sh(cmd: string, cwd: string, signal: AbortSignal): Promise<VerifyResult
     p.on('close', (code) => {
       clearTimeout(timer)
       signal.removeEventListener('abort', killGroup)
-      if (timedOut) out += `\n(timed out after ${Math.round(env.verifyTimeoutMs / 1000)} s)`
+      if (timedOut) out += `\n(timed out after ${Math.round(timeout / 1000)} s)`
       resolve({ command: cmd, ok: code === 0 && !timedOut, exitCode: code ?? -1, output: out.slice(-6000) })
     })
   })
@@ -45,12 +45,13 @@ function sh(cmd: string, cwd: string, signal: AbortSignal): Promise<VerifyResult
 
 /** Run commands one after another until one fails. After a cancel, the caller looks at `signal`. */
 export async function runCommands(
-  commands: string[], cwd: string, signal: AbortSignal, log: (kind: 'tool' | 'text' | 'error', text: string) => void = () => {},
+  commands: string[], cwd: string, signal: AbortSignal, timeout = env.verifyTimeoutMs,
+  log: (kind: 'tool' | 'text' | 'error', text: string) => void = () => {},
 ): Promise<VerifyResult[]> {
   const results: VerifyResult[] = []
   for (const c of commands) {
     log('tool', `$ ${c}`)
-    const res = await sh(c, cwd, signal)
+    const res = await sh(c, cwd, signal, timeout)
     if (signal.aborted) break
     log(res.ok ? 'text' : 'error', `${res.ok ? 'passed' : `failed (exit ${res.exitCode})`}: ${c}`)
     results.push(res)

@@ -1,0 +1,1 @@
+Looks into one thing in the code or on the web and reports back. It only reads. Use helpers when the owner asks for them, or when a big question splits into separate parts: start them all in one message, so they work at the same time. Each knows only what you write to it.

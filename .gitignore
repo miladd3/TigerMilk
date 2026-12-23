@@ -2,6 +2,7 @@ node_modules/
 web/dist/
 web/.vite/
 data/
+factory.env
 test-results/
 playwright-report/
 *.log

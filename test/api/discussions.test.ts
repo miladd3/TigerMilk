@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
-import { addOrigin, git, makeRepo, startServer, waitFor, type TestServer } from '../helpers.ts'
+import { addOrigin, git, makeRepo, startServer, waitFor, writeFiles, type TestServer } from '../helpers.ts'
 import { startFakeGitHub } from '../fakes/fake-github.ts'
 import { readQuestions } from '../../shared/questions.ts'
 import type { AgentModels, Discussion, DiscussionDetail, HandoffDraft, Review, ServerEvent, Task, TaskDetail } from '../../shared/types.ts'
@@ -29,8 +29,8 @@ verify:
 git: { host: ${host}, branch_prefix: factory/ }
 `
 
-async function setup({ github = false, verify = 'test -f src/billing/charge.ts', env = {} as Record<string, string> } = {}) {
-  const repo = makeRepo({ 'factory.yaml': YAML(github ? 'github' : 'none', verify), 'src/billing/charge.ts': 'export function charge() {\n  return 1\n}\n' })
+async function setup({ github = false, files = {} as Record<string, string>, extra = '', verify = 'test -f src/billing/charge.ts', env = {} as Record<string, string> } = {}) {
+  const repo = makeRepo({ 'factory.yaml': YAML(github ? 'github' : 'none', verify) + extra, 'src/billing/charge.ts': 'export function charge() {\n  return 1\n}\n', ...files })
   const bare = github ? addOrigin(repo) : ''
   if (github) {
     git(repo, 'push', '-q', 'origin', 'main')
@@ -326,7 +326,7 @@ test('an agent error shows, and Continue tries again', async () => {
 })
 
 test('open a pull request: checks, review, changes, update, merge', async () => {
-  const { s, repo, bare, repoId } = await setup({ github: true })
+  const { s, repo, bare, repoId, env } = await setup({ github: true, files: { '.factory/prompts/pull-request-discussion.md': '{{about}}\n\nOurs: {{title}}\n' } })
   const { id } = await start(s, repoId, 'How do retries work?')
   await idle(s, id)
   const act = (what: string, body?: unknown) => s.raw('POST', `/api/discussions/${id}/${what}`, body)
@@ -342,6 +342,8 @@ test('open a pull request: checks, review, changes, update, merge', async () => 
   await s.api('POST', `/api/discussions/${id}/pr`, draft)
   d = await until(s, id, (x) => x.checks?.status === 'passed')
   assert.deepEqual([d.pr!.number, d.pr!.state, d.unpushed], [1, 'open', false])
+  const pull = await (await fetch(`${env.FACTORY_GITHUB_API}/repos/me/shop/pulls/1`, { headers: { authorization: 'Bearer tok' } })).json() as { body: string }
+  assert.equal(pull.body, `${draft.body}\n\nOurs: Retry failed charges`)
   assert.equal(git(repo, 'log', '-1', '--format=%s', d.branch!), 'Retry failed charges')
 
   // Merge waits for the review. Asking for changes there reaches the agent here.
@@ -358,10 +360,11 @@ test('open a pull request: checks, review, changes, update, merge', async () => 
   assert.equal(d.pr!.number, 1, 'the same pull request')
   assert.equal(d.approval, undefined, 'new code, new review')
   await approve(s, d.reviewKey!)
+  writeFiles(repo, { 'factory.yaml': 'git: { merge_method: squash }\n' })
   await s.api('POST', `/api/discussions/${id}/merge`)
   d = await get(s, id)
   assert.equal(d.pr!.state, 'merged')
-  assert.match(git(bare, 'log', 'main', '--format=%s'), /Merge pull request #1/)
+  assert.match(git(bare, 'log', 'main', '--format=%s'), /^Retry failed charges \(#1\)\n/)
 })
 
 test('failed checks block the merge', async () => {
@@ -392,4 +395,25 @@ test('make a task: it runs in the pipeline and remembers where it came from', as
   assert.equal(git(repo, 'branch', '--list', before.branch!), '')
   assert.ok(!existsSync(join(s.dataDir, 'worktrees', `discussion-${id}`)))
   assert.equal((await s.api<TaskDetail>('GET', `/api/tasks/${t.id}`)).discussionId, undefined)
+})
+
+test('factory.yaml sets the agent, model, effort, tools and helpers of a discussion; an edit counts from the next message', async () => {
+  const { s, repo, repoId } = await setup({ files: { 'CLAUDE.md': 'We use Vue.\n' } })
+  const file = (rest: string) => writeFiles(repo, { 'factory.yaml': `version: 1\ngit: { host: none }\n${rest}` })
+  file('agents: { default: codex, discussion: { use: claude, model: opus, effort: high } }\ntools: { discuss: [Read, Grep] }')
+  const list = await s.api<AgentModels[]>('GET', `/api/repos/${repoId}/models`)
+  assert.deepEqual([list[0].agent, list[0].default, list[0].effort], ['claude', 'opus', 'high'])
+
+  const d = await start(s, repoId, 'Hi')
+  assert.equal(d.agent, 'claude')
+  await idle(s, d.id)
+  const flag = (i: number, name: string) => { const a: string[] = talk(s)[i].args; return a[a.indexOf(name) + 1] }
+  assert.deepEqual(['--model', '--effort', '--tools'].map((n) => flag(0, n).replace(',AskUserQuestion', '')), ['opus', 'high', 'Read,Grep,Agent'])
+
+  file('agents: { default: claude }\ninstructions: [CLAUDE.md]\ndiscussions: { helpers: 0 }')
+  await say(s, d.id, 'And now?')
+  await idle(s, d.id, 2)
+  assert.match(flag(1, '--append-system-prompt'), /We use Vue\.$/)
+  assert.ok(!flag(1, '--tools').includes('Agent'))
+  assert.equal(talk(s)[1].resume, talk(s)[0].session, 'the talk goes on')
 })

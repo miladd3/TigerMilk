@@ -3,7 +3,7 @@
 // in request headers.
 import { env } from './env.ts'
 import { HttpError } from '../repos/repos.ts'
-import type { GithubRepo } from '../../shared/types.ts'
+import type { GithubRepo, MergeMethod } from '../../shared/types.ts'
 
 export interface PullInfo {
   number: number
@@ -21,7 +21,7 @@ export interface GitHost {
   getPull(slug: string, number: number): Promise<PullInfo>
   findOpenPull(slug: string, head: string): Promise<PullInfo | null>
   createPull(slug: string, input: { title: string; body: string; head: string; base: string }): Promise<PullInfo>
-  mergePull(slug: string, number: number): Promise<void>
+  mergePull(slug: string, number: number, method: MergeMethod): Promise<void>
   getRepo(slug: string): Promise<{ slug: string; cloneUrl: string; defaultBranch: string }>
   /** Repositories the token can reach, most recently pushed first. */
   listRepos(): Promise<GithubRepo[]>
@@ -70,8 +70,8 @@ export function restHost(api = env.github.api, currentToken = () => env.github.t
     async createPull(slug, input) {
       return toPull(await call('POST', `/repos/${slug}/pulls`, input))
     },
-    async mergePull(slug, n) {
-      await call('PUT', `/repos/${slug}/pulls/${n}/merge`, { merge_method: 'merge' })
+    async mergePull(slug, n, method) {
+      await call('PUT', `/repos/${slug}/pulls/${n}/merge`, { merge_method: method })
     },
     async getRepo(slug) {
       const r = await call('GET', `/repos/${slug}`)

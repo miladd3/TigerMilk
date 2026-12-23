@@ -143,6 +143,8 @@ main_docker() {
 
   step "Starting Factory"
   root mkdir -p "$DIR"
+  # Factory's settings, kept on update. It can hold secrets.
+  root touch "$DIR/factory.env" && root chmod 600 "$DIR/factory.env"
   root tee "$DIR/compose.yaml" >/dev/null <<'YAML'
 # Written by Factory's install.sh; changes here are lost on update. Put yours in compose.override.yaml.
 name: factory
@@ -153,6 +155,7 @@ services:
     init: true
     ports: ["${FACTORY_BIND}:${FACTORY_PORT}:4317"]
     volumes: ["data:/data"]
+    env_file: [factory.env]
 volumes:
   data:
     name: factory-data
@@ -200,7 +203,7 @@ install_app() {
   rm -rf "$new" && mkdir -p "$new"
   if [ -n "$BUILD" ]; then
     step "Copying Factory from $BUILD"
-    tar -C "$BUILD" --exclude=./node_modules --exclude=./data --exclude=./.git --exclude=./web/dist --exclude=./test-results -cf - . | tar -C "$new" -xf -
+    tar -C "$BUILD" --exclude=./node_modules --exclude=./data --exclude=./factory.env --exclude=./.git --exclude=./web/dist --exclude=./test-results -cf - . | tar -C "$new" -xf -
   else
     step "Downloading Factory"
     tmp=$(mktemp)

@@ -5,7 +5,7 @@ import * as git from '../shared/git.ts'
 import * as db from '../shared/db.ts'
 import * as prompts from '../shared/prompts.ts'
 import * as repos from '../repos/repos.ts'
-import { defaultModel } from '../agents/model.ts'
+import { choice } from '../agents/model.ts'
 import { env } from '../shared/env.ts'
 import { HttpError } from '../repos/repos.ts'
 import { classify } from '../repos/config.ts'
@@ -291,11 +291,14 @@ function intent(st: State): string {
 }
 
 /** The repo's own prompts, as they are now. */
-const ownPrompts = (st: State) => prompts.read(st.ref.repo).set
+const ownPrompts = (st: State) => prompts.read(st.ref.repo, st.cfg).set
 
-/** AI calls for a review use the repo's default agent. Background passes go through the queue too. */
+/** The summary and the notes only need what is in their prompt. */
+const explainer = (st: State) => ({ model: 'fast', modelName: st.cfg.models.fast, effort: st.cfg.efforts.explain, tools: 'none' }) as const
+
+/** Background passes go through the queue too. */
 function background<T>(st: State, req: AgentRequest) {
-  const provider = st.cfg.agents.default
+  const provider = st.cfg.agents.explain
   return schedule({ priority: 'background', provider, maxParallel: st.cfg.limits.max_parallel_runs + 1,
     reserve: st.cfg.limits.reserve_for_review, start: () => providers[provider].run<T>(req) })
 }
@@ -315,7 +318,7 @@ async function runOverview(st: State) {
   if (db.cacheGet(`overview:${st.key}`)) return
   try {
     const { data } = await background<Overview>(st, {
-      model: 'fast', modelName: st.cfg.models.fast, tools: 'none', cwd: st.ref.repo,
+      ...explainer(st), cwd: st.ref.repo,
       prompt: prompts.text(ownPrompts(st), 'overview', {
         intent: intent(st), diff: diffForPrompt([...st.diffs.values()].join('\n'), MAX_DIFF),
         files: st.files.map((f) => `- ${f.path} (${f.status}, +${f.additions} -${f.deletions}, ${f.generated
@@ -356,7 +359,7 @@ async function runNotes(st: State) {
   try {
     if (todo.length) {
       const { data } = await background<NotesAnswer>(st, {
-        model: 'fast', modelName: st.cfg.models.fast, tools: 'none', cwd: st.ref.repo, schema: NOTES_SCHEMA,
+        ...explainer(st), cwd: st.ref.repo, schema: NOTES_SCHEMA,
         prompt: prompts.text(ownPrompts(st), 'notes', { intent: intent(st), diffs: todo.map((d) => d.diff).join('\n\n') }),
       })
       saveNotes(st, data, todo.map((d) => d.path))
@@ -384,7 +387,7 @@ async function runScope(st: State) {
   })
   try {
     const { data } = await background<ScopeAnswer>(st, {
-      model: 'fast', modelName: st.cfg.models.fast, tools: 'none', cwd: st.ref.repo, schema: SCOPE_SCHEMA,
+      ...explainer(st), cwd: st.ref.repo, schema: SCOPE_SCHEMA,
       prompt: prompts.text(ownPrompts(st), 'scope', { asked: askedText(st.asked), files: files.join('\n\n'),
         spec: st.taskId && st.intentExtra ? `The spec they approved, which counts as asked:\n${st.intentExtra}` : '' }),
     })
@@ -442,8 +445,8 @@ export async function why(key: string, path: string): Promise<{ why: string }> {
   return once(whyKey(key, path), async () => {
     await st.askReady
     const verb = { added: 'created', modified: 'changed', deleted: 'deleted', renamed: 'renamed' }[f.status]
-    const r = await interactive(st.cfg.agents.default, {
-      model: 'fast', modelName: st.cfg.models.fast, tools: 'none', cwd: st.ref.repo,
+    const r = await interactive(st.cfg.agents.explain, {
+      ...explainer(st), cwd: st.ref.repo,
       prompt: prompts.text(ownPrompts(st), 'why', { file: path, verb, intent: intent(st), files: st.files.map((x) => x.path).join(', '),
         diff: (st.diffs.get(path) ?? '(generated build output)').slice(0, 30_000) }),
     })
@@ -462,13 +465,13 @@ export async function explain(key: string, path: string): Promise<{ notes: FileN
   if (f.generated || !(isNew || st.blocks.get(path)?.length)) throw new HttpError(400, `nothing to explain in ${path}`)
   return once(`explain:${key}:${path}`, async () => {
     await st.askReady
-    const req = { model: 'fast', modelName: st.cfg.models.fast, tools: 'none', cwd: st.ref.repo } as const
+    const req = { ...explainer(st), cwd: st.ref.repo }
     if (isNew) {
-      const { data } = await interactive<{ notes: unknown }>(st.cfg.agents.default, { ...req, schema: BEHAVIORS_SCHEMA,
+      const { data } = await interactive<{ notes: unknown }>(st.cfg.agents.explain, { ...req, schema: BEHAVIORS_SCHEMA,
         prompt: prompts.text(ownPrompts(st), 'behaviors', { intent: intent(st), diff: `File ${path}:\n${fence((st.diffs.get(path) ?? '').slice(0, MAX_DIFF))}` }) })
       saveBehaviors(st, path, data.notes)
     } else {
-      const { data } = await interactive<NotesAnswer>(st.cfg.agents.default, { ...req, schema: NOTES_SCHEMA,
+      const { data } = await interactive<NotesAnswer>(st.cfg.agents.explain, { ...req, schema: NOTES_SCHEMA,
         prompt: prompts.text(ownPrompts(st), 'notes', { intent: intent(st), diffs: editedDiff(st, path).slice(0, MAX_DIFF) }) })
       // Only one file was asked about, so a path the AI misspelled can't mean another one.
       const own = (list: unknown) => (Array.isArray(list) ? list.map((x) => ({ ...x, file: path })) : [])
@@ -574,7 +577,7 @@ async function askInThread(st: State, key: string, id: number, question: string)
       tools: 'read', cwd: await readWorktree(st), persist: true, resume: row.session_id ?? undefined,
       system: first.system,
       prompt: row.session_id ? question : first.prompt,
-      modelName: defaultModel(st.cfg, st.cfg.agents.default),
+      ...choice(st.cfg, 'default', st.cfg.agents.default), toolNames: st.cfg.tools.read,
     })
     messages.push({ role: 'assistant', text: r.text, at: db.now() })
     save(r.sessionId)

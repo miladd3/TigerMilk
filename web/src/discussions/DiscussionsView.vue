@@ -21,11 +21,11 @@ const { busy, error, run } = useBusy()
 const reposLoaded = ref(false)
 
 const models = useModels(() => current.value?.id)
-const pick = ref<Pick>(lastPick())
-// The last pick stays, as long as that agent is signed in and still has the model.
+const pick = ref<Pick>(lastPick() ?? { agent: 'claude', model: '', effort: '' })
+// The last pick stays, as long as that agent is signed in and still has the model. Else factory.yaml decides: its agent comes first.
 watch(models, (m) => {
   if (!m.length) return
-  const agent = m.find((a) => a.agent === pick.value.agent)
+  const agent = lastPick() && m.find((a) => a.agent === pick.value.agent)
   if (!agent || (pick.value.model && !agent.models.some((x) => x.value === pick.value.model))) pick.value = { agent: (agent ?? m[0]).agent, model: '', effort: '' }
 })
 

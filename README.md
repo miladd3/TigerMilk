@@ -56,7 +56,7 @@ Both print the address and a setup code. Open the address, enter the code, choos
 
 **Updating**: when `main` has something newer, an **Update** button appears at the top of every page, with the list of changes. On a native install it updates Factory: it builds the new version while the old one keeps working, restarts, and goes back to the old one if the new one does not start. Running tasks continue by themselves after the restart; an answer in a discussion that was cut off waits for **Continue**. In Docker the button only shows the command to run on the server. Running the install command from the table again also updates, both ways. Data and settings are kept.
 
-Docker installs Docker if needed and offers Tailscale for private HTTPS access. Native installs Node.js and the `claude` CLI into the user's home and runs Factory as a systemd user service (`systemctl --user status factory`, `journalctl --user -u factory -f`); it needs `git` and `curl`, and refuses to run as root or as a user in the `sudo`, `docker` or similar groups, because agents get that user's rights. Its settings are in `~/.config/factory/env` (`HOST`, `PORT`, and any variable from the table below).
+Docker installs Docker if needed and offers Tailscale for private HTTPS access. Native installs Node.js and the `claude` CLI into the user's home and runs Factory as a systemd user service (`systemctl --user status factory`, `journalctl --user -u factory -f`); it needs `git` and `curl`, and refuses to run as root or as a user in the `sudo`, `docker` or similar groups, because agents get that user's rights. Its settings are in `~/.config/factory/env` ([the server](#the-server)).
 
 To build from a checkout instead of downloading the image: `sh install.sh --build .`
 
@@ -71,7 +71,26 @@ To build from a checkout instead of downloading the image: `sh install.sh --buil
 
 ## Configuration
 
-Per repository, in `factory.yaml` (editable on the Settings page; see SPEC §7). Note the importance list form: `- default: boring` and `- ai_flags: true` are list items (the SPEC example puts `ai_flags` after the list, which is not valid YAML).
+Everything is a file. Without any of them, Factory uses its defaults.
+
+| To change | Edit | Counts from |
+| --- | --- | --- |
+| How Factory works on a repository: agents, models, effort, your instructions, tools, helpers, limits, gates, checks, own steps, merging | `factory.yaml` in that repository | the next task or message |
+| The words agents get, and the texts of commits and pull requests | `.factory/prompts/` in that repository | the next task or message |
+| The server: how much runs at once, waiting times, notifications, default models | the server's settings file | a restart |
+
+Agents can propose changes to the files in a repository like any other change, and the review always marks those important. Factory reads the repository's main checkout, so a proposal does nothing until you merge it.
+
+These stay fixed on purpose:
+
+- **Merging needs you.** No file can turn that off.
+- **Agents that only read can't be given tools that write**, and agents never get Factory's secrets.
+- **Password, address and GitHub token** are only in the server's settings, never in a repository.
+- **The answer formats**, because Factory's code reads the answers, and **the look of the app**.
+
+### A repository
+
+`factory.yaml` is also editable on the Settings page, which shows every option with its default. A name Factory doesn't know, like a typing mistake, is reported there, and no task starts until it is fixed. See SPEC §7. Note the importance list form: `- default: boring` and `- ai_flags: true` are list items (the SPEC example puts `ai_flags` after the list, which is not valid YAML).
 
 Preview, to try a task's branch in the browser:
 
@@ -81,9 +100,21 @@ preview:
   path: /                                # page to open
 ```
 
-The command runs with Factory's secrets removed, in its own process group (stopped with the task, on merge, and when Factory exits). `FACTORY_PREVIEW_TIMEOUT_MS` (default 120000) is how long it may take to start listening.
+The command runs with Factory's secrets removed, in its own process group (stopped with the task, on merge, and when Factory exits). `timeout: 2m` is how long it may take to start listening.
 
-Server environment variables:
+The prompts are explained in [`server/prompts`](server/prompts/README.md).
+
+### The server
+
+One `NAME=value` per line in:
+
+| Install | File | Then |
+| --- | --- | --- |
+| Docker | `/opt/factory/factory.env` | `cd /opt/factory && sudo docker compose up -d` |
+| Native | `~/.config/factory/env` | `systemctl --user restart factory` |
+| A checkout | `factory.env` in it | start it again |
+
+Updates keep the file. In Docker, leave `PORT`, `HOST` and `FACTORY_DATA_DIR` out of it: the port and address are chosen when you install.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -96,19 +127,21 @@ Server environment variables:
 | `FACTORY_MODEL_CODEX` | codex default | codex model |
 | `GITHUB_TOKEN` | none | Instead of connecting GitHub on the welcome page. For PR review, push and PR creation (fine-grained token: contents and pull requests read/write) |
 | `FACTORY_MAX_DISCUSSIONS` | `2` | How many discussions can be answered at the same time, next to the task runs |
+| `FACTORY_MAX_INTERACTIVE` | `3` | The same for questions and explanations on the review page |
 | `FACTORY_SESSIONS` | on | `0` stops the review from reading the session logs of Claude Code, Codex and Copilot on this machine to find what was asked (reviews of tasks don't need them) |
 | `FACTORY_VSCODE_USER` | found by itself | VS Code `User` folder with the Copilot chats, when it is not in the usual place |
 | `FACTORY_NOTIFY_URL` | none | Webhook for pause/resume and "needs you" notifications (ntfy-compatible POST) |
 | `FACTORY_WINDOW_TOKENS` | none | Token budget of one plan window, used only when a CLI doesn't report its usage |
 | `FACTORY_ALLOWED_HOSTS` | none | Extra host names (comma separated) the UI may be opened by when no password is set. Without a password, only IP addresses, `localhost` and Tailscale `*.ts.net` names are accepted (protection against DNS rebinding) |
-| `FACTORY_VERIFY_TIMEOUT_MS` | 600000 | Timeout for each verify command (the whole process group is killed) |
+| `FACTORY_VERIFY_TIMEOUT_MS` | 600000 | Timeout for each verify command (the whole process group is killed), when `factory.yaml` has no `verify.timeout` |
+| `FACTORY_PREVIEW_TIMEOUT_MS` | 120000 | The same for `preview.timeout` |
+| `FACTORY_RETRY_BASE_MS` | 30000 | Wait before the first retry of a failed run; it doubles each time |
+| `FACTORY_LIMIT_BACKOFF_MS` | 900000 | Wait at a plan limit that doesn't say when it ends; it doubles each time |
 | `FACTORY_PR_POLL_MS` | 120000 | How often Factory checks whether PRs were merged or closed on GitHub |
 
 Agents and verify commands run with Factory's secrets removed from their environment (`GITHUB_TOKEN`, `FACTORY_*`, API keys).
 
 ## Configure the pipeline
-
-Everything is a file in your repo, so there is nothing to look for in the UI:
 
 - **Prompts**: copy one from [`server/prompts`](server/prompts/README.md) to `.factory/prompts/` in your repo and edit it. That page lists all of them.
 - **Models, your own steps, skipped stages**: in `factory.yaml`, see [SPEC §7.2](SPEC.md#72-models-own-steps-skipped-stages).
@@ -175,7 +208,7 @@ cd /path/to/factory && GITHUB_TOKEN=github_pat_... npm run factory
 | `update/` | Noticing a new version of Factory, and installing it |
 | `shared/` | What more than one feature uses |
 
-Only in `server/`: `app.ts` lists every API route, `agents/` runs the `claude` and `codex` CLIs and their queue, and `prompts/` holds every prompt.
+Only in `server/`: `app.ts` lists every API route, `agents/` runs the `claude` and `codex` CLIs and their queue, and `prompts/` holds every prompt and the texts of commits and pull requests.
 
 In `server/tasks/`, each file has one job:
 

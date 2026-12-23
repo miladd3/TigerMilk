@@ -47,12 +47,16 @@ export function startFakeGitHub(opts: { repos: Record<string, string>; token: st
     return p
   }
 
-  function merge(slug: string, p: FakePull) {
+  function merge(slug: string, p: FakePull, method: string) {
     const bare = opts.repos[slug]
     const tmp = mkdtempSync(join(tmpdir(), 'fakegh-'))
     try {
       execFileSync('git', ['clone', '-q', '-b', p.base, bare, tmp])
-      g(tmp, '-c', 'user.name=GitHub', '-c', 'user.email=gh@example.com', 'merge', '--no-ff', '-q', '-m', `Merge pull request #${p.number}`, `origin/${p.head}`)
+      const as = ['-c', 'user.name=GitHub', '-c', 'user.email=gh@example.com']
+      if (method === 'squash') {
+        g(tmp, 'merge', '--squash', '-q', `origin/${p.head}`)
+        g(tmp, ...as, 'commit', '-q', '-m', `${p.title} (#${p.number})`)
+      } else g(tmp, ...as, 'merge', '--no-ff', '-q', '-m', `Merge pull request #${p.number}`, `origin/${p.head}`)
       g(tmp, 'push', '-q', 'origin', p.base)
     } finally {
       rmSync(tmp, { recursive: true, force: true })
@@ -103,7 +107,7 @@ export function startFakeGitHub(opts: { repos: Record<string, string>; token: st
       }
       if (req.method === 'PUT' && pr && m[3]) {
         if (pr.merged || pr.state === 'closed') return reply(405, { message: 'Pull Request is not mergeable' })
-        merge(slug, pr)
+        merge(slug, pr, JSON.parse(body).merge_method)
         return reply(200, { merged: true })
       }
     } catch (e) {

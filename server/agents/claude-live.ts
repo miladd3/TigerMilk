@@ -7,10 +7,10 @@ import { query, type EffortLevel, type Query, type SDKUserMessage } from '@anthr
 import * as usage from './usage.ts'
 import { env } from '../shared/env.ts'
 import { safeEnv } from '../shared/childenv.ts'
-import { TOOLS, readAnswer, spent, stopped } from './claude.ts'
+import { readAnswer, spent, stopped } from './claude.ts'
 import { modelOf } from './model.ts'
 import { killGroup, track } from './procs.ts'
-import type { AgentResult, LiveRequest } from './types.ts'
+import { TOOLS, liveSetup, type AgentResult, type LiveRequest } from './types.ts'
 import type { Question } from '../../shared/types.ts'
 
 interface Reply {
@@ -29,6 +29,7 @@ interface Live {
   push: (text: string) => string
   model: string
   effort?: string
+  setup: string
   reply?: Reply
   /** Set while a stopped reply winds down. */
   winding?: Promise<void>
@@ -43,15 +44,6 @@ const STOP_GRACE_MS = 5000
 
 const ASKED = 'The question is on their screen. End your reply now, without repeating it. Their answer is the next message.'
 const REFUSED = 'Factory does not allow this here. Find another way, or tell them what you needed.'
-
-/** More wait for their turn. */
-const MAX_HELPERS = 4
-// They have no tool that writes or runs anything, so they can't get in the way of the main agent or each other.
-const HELPER = {
-  description: 'Looks into one thing in the code or on the web and reports back. It only reads. Use helpers when the owner asks for them, or when a big question splits into separate parts: start them all in one message, so they work at the same time. Each knows only what you write to it.',
-  prompt: 'You help another agent with one question about this repository. Look into it and report what you found: brief and concrete, with file paths and line numbers. Say what you could not find. You can only read.',
-  tools: [...TOOLS.read, 'WebSearch', 'WebFetch'],
-}
 
 function inbox() {
   const waiting: SDKUserMessage[] = []
@@ -76,10 +68,12 @@ function inbox() {
 
 function open(id: number, req: LiveRequest): Live {
   const { messages, push } = inbox()
-  const tools = req.onHelper ? [...TOOLS[req.tools], 'Agent'] : TOOLS[req.tools]
+  const own = req.toolNames ?? TOOLS[req.tools]
+  const max = req.helpers?.max
+  const tools = max ? [...own, 'Agent'] : own
   const model = modelOf('claude', req)
   // query() starts the CLI right away, which fills in `proc`.
-  const live = { push, model, effort: req.effort, err: '', spent: req.resume ? undefined : 0 } as Live
+  const live = { push, model, setup: liveSetup(req), effort: req.effort, err: '', spent: req.resume ? undefined : 0 } as Live
   live.q = query({
     prompt: messages,
     options: {
@@ -89,9 +83,9 @@ function open(id: number, req: LiveRequest): Live {
       env: {
         ...safeEnv(), CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
         // No built-in helpers: they can write. The limit counts all tools that run side by side.
-        CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS: '1', CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY: String(MAX_HELPERS),
+        CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS: '1', ...(max ? { CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY: String(max) } : {}),
       },
-      agents: req.onHelper ? { helper: HELPER } : undefined,
+      agents: req.helpers && { helper: { description: req.helpers.description, prompt: req.helpers.prompt, tools: req.helpers.tools } },
       // `fork`, a copy of the main agent with all its tools, is there even without the built-in helpers.
       hooks: { PreToolUse: [{ matcher: 'Agent', hooks: [async (i) => {
         if (i.hook_event_name !== 'PreToolUse' || (i.tool_input as { subagent_type?: string }).subagent_type === 'helper') return {}
@@ -160,6 +154,9 @@ export function close(id: number, live = lives.get(id)) {
 export async function run(id: number, req: LiveRequest): Promise<AgentResult> {
   await lives.get(id)?.winding
   if (req.signal?.aborted) throw stopped()
+  // The files it was started with have changed: start it again, on the same session.
+  const before = lives.get(id)
+  if (before && before.setup !== liveSetup(req)) close(id, before)
   const live = lives.get(id) ?? open(id, req)
   clearTimeout(live.idle)
   const reply = new Promise<AgentResult>((resolve, reject) => {

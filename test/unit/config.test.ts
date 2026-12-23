@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseDocument } from 'yaml'
+import { choice } from '../../server/agents/model.ts'
 import { DEFAULT_YAML, classify, parseConfig } from '../../server/repos/config.ts'
 
 test('default YAML parses with no problems', () => {
@@ -100,4 +101,41 @@ test('no rule can make the files that steer Factory boring', () => {
   const { config } = parseConfig('importance:\n  - { path: "**", class: boring }\n')
   for (const p of ['factory.yaml', '.factory/prompts/spec.md']) assert.equal(classify(p, config).class, 'important')
   assert.equal(classify('docs/factory.yaml', config).class, 'boring')
+})
+
+test('every option that is only a comment in the default file works when it is used, with the default value', () => {
+  const on = DEFAULT_YAML.replace(/^(\s*)# (?=(discussion|explain|timeout|merge_method|instructions|discussions|tools):|  (helpers|read|edit|discuss|helper):)/gm, '$1')
+  const { config, problems } = parseConfig(on)
+  assert.deepEqual(problems, [])
+  const plain = parseConfig(DEFAULT_YAML).config
+  assert.deepEqual([config.tools, config.discussions, config.agents, config.git], [plain.tools, plain.discussions, plain.agents, plain.git])
+  assert.deepEqual([config.instructions, config.verify.timeout], [['CLAUDE.md'], 600_000])
+})
+
+test('agents: effort, and one for discussions and for the explanations', () => {
+  const { config, problems } = parseConfig('agents: { default: codex, implement: { use: claude, model: opus, effort: high }, explain: { use: claude, model: sonnet } }')
+  assert.deepEqual(problems, [])
+  assert.deepEqual([config.agents.discussion, config.agents.explain], ['codex', 'claude'])
+  assert.deepEqual([config.models, config.efforts], [{ implement: 'opus', fast: 'sonnet' }, { implement: 'high' }])
+  assert.deepEqual(choice(config, 'implement', 'claude'), { modelName: 'opus', effort: 'high' })
+  assert.deepEqual(choice(config, 'implement', 'codex'), { modelName: undefined, effort: undefined })
+})
+
+test('mistakes in the newer sections are reported, and so are names that do not exist', () => {
+  const wrong = (yaml: string) => parseConfig(yaml).problems.join('\n')
+  assert.match(wrong('tools: { read: [Read, Bash] }'), /tools\.read: expected a list with any of Read, Grep, Glob, WebSearch, WebFetch/)
+  assert.match(wrong('tools: { helper: [Write] }'), /tools\.helper/)
+  assert.match(wrong('verify: { timeout: 10 }'), /verify\.timeout: expected a time like 90s/)
+  assert.match(wrong('instructions: [../secret.md]'), /instructions: expected a list of files in this repo/)
+  assert.match(wrong('instructions: CLAUDE.md'), /instructions: expected a list/)
+  assert.match(wrong('git: { merge_method: fast }'), /git\.merge_method/)
+  assert.match(wrong('discussions: { helpers: 99 }'), /discussions\.helpers/)
+  assert.match(wrong('agents: { spec: { use: claude, effort: --x } }'), /agents\.spec\.effort/)
+  assert.match(wrong('instruction: [CLAUDE.md]'), /factory\.yaml: unknown key instruction/)
+  assert.match(wrong('verify: { timout: 10m }'), /verify: unknown key timout/)
+})
+
+test('a file named under instructions is always important', () => {
+  const { config } = parseConfig('instructions: [./CLAUDE.md]\n')
+  assert.equal(classify('CLAUDE.md', config).class, 'important')
 })

@@ -83,7 +83,7 @@ export async function readConfig(repoPath: string): Promise<ConfigDoc> {
   const { config, problems } = parseConfig(text)
   let gitStatus = 'missing'
   if (source !== 'default') gitStatus = await git.pathStatus(repoPath, 'factory.yaml').catch(() => '')
-  return { text: text ?? DEFAULT_YAML, config, source, problems: [...problems, ...prompts.read(repoPath, config.steps).problems], gitStatus }
+  return { text: text ?? DEFAULT_YAML, config, source, problems: [...problems, ...prompts.read(repoPath, config).problems], gitStatus }
 }
 
 export async function config(repoPath: string): Promise<FactoryConfig> {

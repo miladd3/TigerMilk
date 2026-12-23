@@ -37,7 +37,7 @@ export async function runVerify(runId: number, { cfg, prompts: set }: Setup, sig
   const r = runRow(runId)
   const t = taskRow(r.task_id)
   const wt = t.worktree!
-  const commands = await runCommands(cfg.verify.commands, wt, signal, (kind, text) => log(runId, kind, text))
+  const commands = await runCommands(cfg.verify.commands, wt, signal, cfg.verify.timeout, (kind, text) => log(runId, kind, text))
   if (signal.aborted) throw new Error('cancelled')
   let ai: VerifyReport['ai']
   const skipAi = cfg.skip.includes('ai_review')
@@ -74,7 +74,7 @@ export async function runOwnStep(runId: number, { cfg, prompts: set }: Setup, si
   if (!step) throw new Error(`factory.yaml has no step ${stepName(r.stage)}`)
   let found: Verdict
   if (step.command) {
-    const [res] = await runCommands([step.command], wt, signal, (kind, text) => log(runId, kind, text))
+    const [res] = await runCommands([step.command], wt, signal, cfg.verify.timeout, (kind, text) => log(runId, kind, text))
     if (signal.aborted) throw new Error('cancelled')
     found = { pass: res.ok, summary: res.ok ? '' : `\`${step.command}\` failed (exit ${res.exitCode}).${res.output.trim() ? ` Output:\n${res.output.trim().slice(-3000)}` : ''}`, issues: [] }
   } else {
@@ -93,7 +93,7 @@ export async function runOwnStep(runId: number, { cfg, prompts: set }: Setup, si
   }
   if (step.tools === 'edit') {
     await revertLocked(runId, t)
-    const sha = await git.commitAll(wt, `${step.name}: ${t.title}\n\nFactory task #${t.id}`)
+    const sha = await git.commitAll(wt, prompts.text(set, 'commit', { title: `${step.name}: ${t.title}`, id: String(t.id) }))
     if (sha) committed(runId, sha)
   } else {
     // A step that only reads changes nothing.

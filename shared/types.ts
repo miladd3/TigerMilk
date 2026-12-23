@@ -25,6 +25,7 @@ export interface PipelineStep {
   command?: string
   agent?: ProviderName
   model?: string
+  effort?: string
   /** edit: it may change files, and Factory commits what it changed. */
   tools: 'read' | 'edit'
   /** implement: back to the agent that writes the code, with what the step found. ask_me: the human decides. */
@@ -33,11 +34,25 @@ export interface PipelineStep {
 
 export type SkippableStage = 'spec' | 'ai_review'
 
+/** How GitHub merges a pull request. */
+export type MergeMethod = 'merge' | 'squash' | 'rebase'
+
+/** Who does what. discussion: a new discussion. explain: the summary and the notes on the review page. */
+export type AgentRole = 'default' | 'spec' | 'implement' | 'review' | 'discussion' | 'explain'
+
 export interface FactoryConfig {
   version: 1
-  agents: { default: ProviderName; spec: ProviderName; implement: ProviderName; review: ProviderName }
-  /** Models by name, where factory.yaml sets one (`spec: { use: claude, model: opus }`). fast: the background passes of the review. */
-  models: { default?: string; spec?: string; implement?: string; review?: string; fast?: string }
+  agents: Record<AgentRole, ProviderName>
+  /** Models by name, where factory.yaml sets one (`spec: { use: claude, model: opus }`). fast: the one for `explain`. */
+  models: Partial<Record<Exclude<AgentRole, 'explain'> | 'fast', string>>
+  /** How hard each one thinks. */
+  efforts: Partial<Record<AgentRole, string>>
+  /** Files of the repo that go along with the role of every agent, like CLAUDE.md. */
+  instructions: string[]
+  /** What Claude may use, by the kind of work. */
+  tools: { read: string[]; edit: string[]; discuss: string[]; helper: string[] }
+  /** helpers: how many may work at once; 0 = none. */
+  discussions: { helpers: number }
   steps: PipelineStep[]
   skip: SkippableStage[]
   spec: { format: SpecFormat }
@@ -49,10 +64,11 @@ export interface FactoryConfig {
   }
   importance: { rules: ImportanceRule[]; default: FileClass; ai_flags: boolean }
   gates: { spec_approval: boolean; code_review: 'all' | 'important_only' | 'off'; merge: 'human' }
-  verify: { commands: string[] }
-  git: { host: 'github' | 'none'; branch_prefix: string }
+  /** timeout: for each command, in ms. Without it the server's setting counts. */
+  verify: { commands: string[]; timeout?: number }
+  git: { host: 'github' | 'none'; branch_prefix: string; merge_method: MergeMethod }
   /** How to run the app from a task's worktree, to try the change (PORT is set; null = no preview). */
-  preview: { command: string | null; path: string }
+  preview: { command: string | null; path: string; timeout?: number }
 }
 
 export interface ConfigDoc {
@@ -650,6 +666,8 @@ export interface AgentModels {
   agent: ProviderName
   /** The value of the model that answers when none is picked. */
   default: string
+  /** The effort factory.yaml sets, when none is picked. */
+  effort?: string
   models: AgentModel[]
 }
 

@@ -5,7 +5,7 @@ import * as usage from './usage.ts'
 import { stopped } from './claude.ts'
 import { GONE, openThread, readAnswer, startServer, textInput, type Rpc, type TurnEnd } from './codex.ts'
 import { killGroup, track } from './procs.ts'
-import type { AgentResult, LiveRequest } from './types.ts'
+import { liveSetup, type AgentResult, type LiveRequest } from './types.ts'
 
 interface Reply {
   req: LiveRequest
@@ -21,6 +21,7 @@ interface Live {
   rpc: Rpc
   threadId: string
   effort?: string
+  setup: string
   reply?: Reply
   /** Set while a stopped reply winds down. */
   winding?: Promise<void>
@@ -36,7 +37,7 @@ async function open(id: number, req: LiveRequest): Promise<Live> {
   // Its helpers get the main agent's right to write, and nothing can take that away, so it works alone.
   const rpc = startServer(req.cwd, { detached: true, args: ['-c', 'agents.enabled=false'] })
   track(rpc.proc)
-  const live: Live = { rpc, threadId: '' }
+  const live: Live = { rpc, threadId: '', setup: liveSetup(req) }
   rpc.proc.once('close', () => {
     live.reply?.done(GONE)
     close(id, live)
@@ -121,9 +122,9 @@ export function close(id: number, live = lives.get(id)) {
 export async function run(id: number, req: LiveRequest): Promise<AgentResult> {
   await lives.get(id)?.winding
   if (req.signal?.aborted) throw stopped()
-  // A turn can name an effort, but not go back to the default.
+  // A turn can name an effort, but not go back to the default. New instructions need a new start too.
   const before = lives.get(id)
-  if (before?.effort && !req.effort) close(id, before)
+  if (before && ((before.effort && !req.effort) || before.setup !== liveSetup(req))) close(id, before)
   const live = lives.get(id) ?? await open(id, req)
   live.effort = req.effort
   clearTimeout(live.idle)
