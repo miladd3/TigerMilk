@@ -1,6 +1,6 @@
 # Prompts
 
-Every prompt Factory uses is a file in this folder. To change one for your repo, copy it to `.factory/prompts/` in that repo, keep the file name, and edit it. Delete your copy to go back to the default. Prompts you don't copy keep improving with Factory updates.
+Every prompt Factory uses is a file in this folder, and so are the texts it writes in commits and pull requests. To change one for your repo, copy it to `.factory/prompts/` in that repo, keep the file name, and edit it. Delete your copy to go back to the default. Prompts you don't copy keep improving with Factory updates.
 
 ```bash
 mkdir -p .factory/prompts
@@ -14,6 +14,7 @@ Rules:
 - A file with a mistake is not used. Settings shows what is wrong, and no task starts until it is fixed.
 - Factory reads the files in the repo's main checkout, committed or not. An agent that edits them in its task changes nothing about that task, and the review always marks them important.
 - A task keeps the prompts it started with. **Retry** on a failed task takes the current ones.
+- To add your own rules to every agent at once, you don't need a prompt: name the file in `factory.yaml`, like `instructions: [CLAUDE.md]`. It is put after the role of each agent, helpers and Ask included. The explanations on the review page don't get it.
 - The answer format is fixed, because Factory's code reads the answers. You can see it, with the exact text that was sent, under **Log** on each run of a task. The `claude` and `codex` programs add instructions of their own, which Factory can't see.
 
 ## The pipeline
@@ -49,5 +50,15 @@ Rules:
 | --- | --- | --- |
 | [`discussion.md`](discussion.md) | Role of the agent | |
 | [`discussion-continue.md`](discussion-continue.md) | When it goes on after a limit or a restart | |
+| [`helper-when.md`](helper-when.md) | Tells Claude when to start helpers | |
+| [`helper.md`](helper.md) | Role of a helper | |
 | [`discussion-pr.md`](discussion-pr.md) | Drafting a pull request | **discussion**, files |
 | [`discussion-task.md`](discussion-task.md) | Drafting a task | **discussion**, files, base |
+
+## What Factory writes itself
+
+| File | Used for | Names |
+| --- | --- | --- |
+| [`commit.md`](commit.md) | The commits of a task. The first line is the subject | **title**, summary, id |
+| [`pull-request.md`](pull-request.md) | The text of a task's pull request. `{{about}}` is the goal and the criteria of the spec, or the task when there is no spec | about, title, id |
+| [`pull-request-discussion.md`](pull-request-discussion.md) | The text of a discussion's pull request. `{{about}}` is the description you edited | about, title |

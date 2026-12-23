@@ -1,5 +1,6 @@
 node_modules
 data
+factory.env
 web/dist
 deck
 test-results

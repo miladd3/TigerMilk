@@ -3,7 +3,7 @@ import { createClaude, modelLabel } from './claude.ts'
 import { createCodex } from './codex.ts'
 import * as usage from './usage.ts'
 import { env } from '../shared/env.ts'
-import { defaultModel } from './model.ts'
+import { choice } from './model.ts'
 import { schedule } from './queue.ts'
 import type { AgentRequest, AgentResult, Provider } from './types.ts'
 import type { AgentModels, FactoryConfig, ProviderName } from '../../shared/types.ts'
@@ -30,16 +30,17 @@ function listModels(p: ProviderName) {
   return l.models
 }
 
-/** The models of every agent that is signed in. */
+/** The models of every agent that is signed in, for a discussion; the one factory.yaml names comes first. */
 export async function models(cfg: FactoryConfig): Promise<AgentModels[]> {
   const agents = await Promise.all((Object.keys(providers) as ProviderName[]).map(async (agent) => {
     if (!(await providers[agent].available())) return []
     const listed = await listModels(agent).catch((e: Error) => (console.warn(`[agents] ${agent}: ${e.message}`), []))
     const list = listed.map(({ isDefault, ...m }) => m)
-    const value = defaultModel(cfg, agent) ?? (agent === 'claude' ? env.models.smart : env.models.codex) ?? listed.find((m) => m.isDefault)?.value ?? ''
+    const set = choice(cfg, 'discussion', agent)
+    const value = set.modelName ?? (agent === 'claude' ? env.models.smart : env.models.codex) ?? listed.find((m) => m.isDefault)?.value ?? ''
     // factory.yaml can name a model that the list doesn't have, like an older version.
     if (!list.some((m) => m.value === value)) list.unshift({ value, name: modelLabel(value) || 'default model', efforts: [] })
-    return [{ agent, default: value, models: list }]
+    return [{ agent, default: value, effort: set.effort, models: list }]
   }))
-  return agents.flat()
+  return agents.flat().sort((a, b) => Number(b.agent === cfg.agents.discussion) - Number(a.agent === cfg.agents.discussion))
 }

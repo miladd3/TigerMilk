@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process'
 
 const procs = [
-  spawn(process.execPath, ['--watch', 'server/main.ts'], { stdio: 'inherit' }),
+  spawn(process.execPath, ['--env-file-if-exists=factory.env', '--watch', 'server/main.ts'], { stdio: 'inherit' }),
   spawn('npx', ['vite', 'web', '--port', '5173'], { stdio: 'inherit' }),
 ]
 const stop = () => procs.forEach((p) => p.kill())

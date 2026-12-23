@@ -34,7 +34,7 @@ const effort = computed({ get: () => pick.value.effort, set: (v) => set({ ...pic
       </optgroup>
     </QuietSelect>
     <QuietSelect v-if="model?.efforts.length" v-model="effort" label="Effort">
-      <option value="">auto effort</option>
+      <option value="">{{ model.value === current?.default && current.effort ? `${current.effort} (default)` : 'auto effort' }}</option>
       <option v-for="e in model.efforts" :key="e" :value="e">{{ e }}</option>
     </QuietSelect>
   </span>

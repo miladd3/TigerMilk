@@ -7,17 +7,10 @@ import { killGroup, track } from './procs.ts'
 import { modelOf } from './model.ts'
 import { strictSchema } from './schema.ts'
 import { isLimitMessage, parseResetTime } from './limits.ts'
-import { LimitError, type AgentRequest, type AgentResult, type Provider, type UsageReporter } from './types.ts'
-
-export const TOOLS = {
-  none: [] as string[],
-  read: ['Read', 'Grep', 'Glob'],
-  edit: ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash'],
-  discuss: ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash', 'WebSearch', 'WebFetch'],
-}
+import { LimitError, TOOLS, type AgentRequest, type AgentResult, type Provider, type UsageReporter } from './types.ts'
 
 export function claudeArgs(req: AgentRequest): string[] {
-  const tools = TOOLS[req.tools]
+  const tools = req.toolNames ?? TOOLS[req.tools]
   const args = [
     '-p',
     '--output-format', 'stream-json',

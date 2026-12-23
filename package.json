@@ -6,8 +6,8 @@
     "node": ">=24"
   },
   "scripts": {
-    "factory": "npm run build && node server/main.ts",
-    "start": "node server/main.ts",
+    "factory": "npm run build && npm start",
+    "start": "node --env-file-if-exists=factory.env server/main.ts",
     "dev": "node scripts/dev.ts",
     "build": "vite build web",
     "typecheck": "vue-tsc --noEmit -p web && tsc --noEmit -p server && tsc --noEmit -p test",

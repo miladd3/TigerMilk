@@ -34,7 +34,7 @@ export async function buildRequest(r: RunRow, t: TaskRow, repoPath: string, { cf
 }
 
 /** Commit what the agent did, or stop when it has a question. */
-export async function finishBuild(id: number, runId: number, data: any, text: string): Promise<Outcome> {
+export async function finishBuild(id: number, runId: number, set: prompts.PromptSet, data: any, text: string): Promise<Outcome> {
   const t = taskRow(id)
   if (data?.status === 'question' && data.question) {
     setState(id, 'blocked', { question: String(data.question) })
@@ -59,7 +59,7 @@ export async function finishBuild(id: number, runId: number, data: any, text: st
     return { then: 'again' }
   }
 
-  const sha = await git.commitAll(t.worktree!, `${t.title}\n\n${data?.summary ?? text.slice(0, 500)}\n\nFactory task #${id}`)
+  const sha = await git.commitAll(t.worktree!, prompts.text(set, 'commit', { title: t.title, summary: data?.summary ?? text.slice(0, 500), id: String(id) }))
   if (sha) committed(runId, sha)
   const head = await git.resolveSha(t.worktree!, 'HEAD')
   if (head === (await git.resolveSha(repo.path, t.base))) throw new Error('the agent finished without changing any files')

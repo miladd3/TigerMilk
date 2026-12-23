@@ -52,6 +52,8 @@ export const env = {
   prPollMs: Number(process.env.FACTORY_PR_POLL_MS ?? 120_000),
   /** Timeout for each verify command, ms. */
   verifyTimeoutMs: Number(process.env.FACTORY_VERIFY_TIMEOUT_MS ?? 10 * 60_000),
+  /** How long a preview command may take to open its port, ms. */
+  previewTimeoutMs: Number(process.env.FACTORY_PREVIEW_TIMEOUT_MS ?? 120_000),
   /** Base gap for retrying real errors, ms (tests set it low). */
   retryBaseMs: Number(process.env.FACTORY_RETRY_BASE_MS ?? 30_000),
   /** Waits when a limit message has no reset time: 15 min, 30 min, 1 h, … (tests set it low). */

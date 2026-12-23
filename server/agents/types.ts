@@ -4,6 +4,14 @@ import type { AgentModel, Helper, ProviderName, Question } from '../../shared/ty
 /** discuss = edit, plus the web. */
 export type ToolMode = 'none' | 'read' | 'edit' | 'discuss'
 
+const READ = ['Read', 'Grep', 'Glob']
+const WEB = ['WebSearch', 'WebFetch']
+/** These can't change anything. */
+export const SAFE_TOOLS = [...READ, ...WEB]
+export const ALL_TOOLS = [...READ, 'Edit', 'Write', 'Bash', ...WEB]
+/** What Claude may use when factory.yaml doesn't say. Helpers get no tool that writes or runs anything, so they can't get in each other's way. */
+export const TOOLS = { none: [] as string[], read: READ, edit: [...READ, 'Edit', 'Write', 'Bash'], discuss: ALL_TOOLS, helper: SAFE_TOOLS }
+
 export interface AgentRequest {
   prompt: string
   cwd: string
@@ -14,6 +22,8 @@ export interface AgentRequest {
   /** How hard it thinks. */
   effort?: string
   tools: ToolMode
+  /** The tools of that mode by name, from factory.yaml. Only Claude has them: Codex has a sandbox. */
+  toolNames?: string[]
   /** JSON schema the final answer must follow. */
   schema?: object
   /** Continue this provider session (claude session id / codex thread id). */
@@ -35,7 +45,12 @@ export interface AgentRequest {
 export interface LiveRequest extends AgentRequest {
   /** The agent asks the human to choose. The choice comes as the next message. */
   onAsk?: (questions: Question[]) => void
+  /** The helpers Claude may start: when, what they are told, what they may use, and how many at once. */
+  helpers?: { description: string; prompt: string; tools: string[]; max: number }
 }
+
+/** What an open agent got at its start and can't be given later. */
+export const liveSetup = (r: LiveRequest) => JSON.stringify([r.system, r.toolNames, r.helpers])
 
 export interface AgentResult<T = unknown> {
   text: string

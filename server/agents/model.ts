@@ -1,6 +1,6 @@
 // Which model a call runs on: the one factory.yaml names, else the server's settings.
 import { env } from '../shared/env.ts'
-import type { FactoryConfig, ProviderName } from '../../shared/types.ts'
+import type { AgentRole, FactoryConfig, ProviderName } from '../../shared/types.ts'
 import type { AgentRequest } from './types.ts'
 
 export function modelOf(agent: ProviderName, req: Pick<AgentRequest, 'model' | 'modelName'>): string {
@@ -9,7 +9,8 @@ export function modelOf(agent: ProviderName, req: Pick<AgentRequest, 'model' | '
   return req.model === 'fast' ? env.models.fast : env.models.smart
 }
 
-/** The model factory.yaml sets for the default agent: a model name means nothing to the other agent. */
-export function defaultModel(cfg: FactoryConfig, agent: ProviderName): string | undefined {
-  return agent === cfg.agents.default ? cfg.models.default : undefined
+/** The model and effort factory.yaml sets for a role, else for the default agent. They mean nothing to the other agent. */
+export function choice(cfg: FactoryConfig, role: Exclude<AgentRole, 'explain'>, agent: ProviderName): { modelName?: string; effort?: string } {
+  const from = [role, 'default' as const].filter((r) => cfg.agents[r] === agent)
+  return { modelName: from.map((r) => cfg.models[r]).find(Boolean), effort: from.map((r) => cfg.efforts[r]).find(Boolean) }
 }

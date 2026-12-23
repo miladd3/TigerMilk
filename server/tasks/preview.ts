@@ -25,8 +25,6 @@ interface Running {
 
 const running = new Map<string, Running>()
 const id = (taskId: number, target: PreviewTarget) => `${taskId}:${target}`
-/** How long a command may take to open its port. */
-const START_TIMEOUT_MS = Number(process.env.FACTORY_PREVIEW_TIMEOUT_MS ?? 120_000)
 
 export function list(taskId: number): PreviewState[] {
   return (['task', 'base'] as const).map((t) => running.get(id(taskId, t))?.state ?? { target: t, status: 'stopped', path: '/', output: '' })
@@ -92,6 +90,8 @@ export async function start(task: PreviewTask, target: PreviewTarget): Promise<P
     cwd = baseDir
   }
 
+  /** How long the command may take to open its port. */
+  const timeout = cfg.preview.timeout ?? env.previewTimeoutMs
   const port = await freePort()
   const r: Running = { state: { target, status: 'starting', port, path: cfg.preview.path, sha, output: '' }, baseDir, repoPath: repo.path, stopping: false }
   running.set(id(task.id, target), r)
@@ -112,7 +112,7 @@ export async function start(task: PreviewTask, target: PreviewTarget): Promise<P
 
   // Ready once something listens on the port.
   void (async () => {
-    const end = Date.now() + START_TIMEOUT_MS
+    const end = Date.now() + timeout
     while (Date.now() < end && r.state.status === 'starting') {
       if (await portOpen(port)) {
         if (r.state.status === 'starting') {
@@ -124,7 +124,7 @@ export async function start(task: PreviewTask, target: PreviewTarget): Promise<P
       await new Promise((ok) => setTimeout(ok, 400))
     }
     if (r.state.status === 'starting') {
-      Object.assign(r.state, { status: 'failed', error: `nothing listened on port ${port} within ${Math.round(START_TIMEOUT_MS / 1000)} s. Does the command use $PORT?` })
+      Object.assign(r.state, { status: 'failed', error: `nothing listened on port ${port} within ${Math.round(timeout / 1000)} s. Does the command use $PORT?` })
       r.stopping = true
       killGroup(proc)
       changed()

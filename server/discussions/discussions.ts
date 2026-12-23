@@ -30,7 +30,7 @@ import { host } from '../shared/github.ts'
 import { HttpError } from '../repos/repos.ts'
 import { schedule } from '../agents/queue.ts'
 import { interactive, providers } from '../agents/index.ts'
-import { defaultModel, modelOf } from '../agents/model.ts'
+import { choice, modelOf } from '../agents/model.ts'
 import { LimitError, isSessionGone } from '../agents/types.ts'
 import { splitHtml, pageTitle } from '../../shared/html.ts'
 import { writeQuestions } from '../../shared/questions.ts'
@@ -199,8 +199,11 @@ function promptFor(id: number, hasSession: boolean, note?: Note): { prompt: stri
   }
 }
 
-const modelFor = (r: Row, cfg: FactoryConfig) =>
-  r.model ?? ((r.task_id && r.agent === cfg.agents.spec && cfg.models.spec) || defaultModel(cfg, r.agent))
+/** What was picked in the chat, else what factory.yaml says. */
+function choiceFor(r: Row, cfg: FactoryConfig): ReturnType<typeof choice> {
+  const set = choice(cfg, r.task_id ? 'spec' : 'discussion', r.agent)
+  return { modelName: r.model ?? set.modelName, effort: r.effort ?? set.effort }
+}
 
 interface Turn {
   abort: AbortController
@@ -248,13 +251,17 @@ async function answer(id: number, note?: Note): Promise<void> {
         const p = promptFor(id, !!r.session_id, note)
         const repoPath = repos.byId(r.repo_id).path
         const cfg = await repos.config(repoPath)
-        const own = prompts.read(repoPath).set
+        const own = prompts.read(repoPath, cfg).set
+        const tools = r.task_id ? 'read' : 'discuss'
         me.upTo = p.upTo
         const began = Date.now()
         const { tokens, costUsd, context } = await talks[r.agent].run(id, {
-          cwd, persist: true, tools: r.task_id ? 'read' : 'discuss', system: prompts.text(own, r.task_id ? 'spec-chat' : 'discussion'),
-          effort: r.effort ?? undefined,
-          modelName: modelFor(r, cfg), prompt: p.prompt, resume: r.session_id ?? undefined, signal: me.abort.signal,
+          cwd, persist: true, tools, toolNames: cfg.tools[tools], system: prompts.withInstructions(own, prompts.text(own, r.task_id ? 'spec-chat' : 'discussion')),
+          helpers: r.task_id || !cfg.discussions.helpers ? undefined : {
+            description: prompts.text(own, 'helper-when'), prompt: prompts.withInstructions(own, prompts.text(own, 'helper')),
+            tools: cfg.tools.helper, max: cfg.discussions.helpers,
+          },
+          ...choiceFor(r, cfg), prompt: p.prompt, resume: r.session_id ?? undefined, signal: me.abort.signal,
           onSession: (s) => { if (mine()) db.run('UPDATE discussions SET session_id = ? WHERE id = ?', s, id) },
           // A question about a spec is asked in words: that chat only answers.
           onAsk: r.task_id ? undefined : (q) => { if (mine()) add(id, 'agent', writeQuestions(q)) },
@@ -362,14 +369,15 @@ export async function setModel(id: number, input: { model?: unknown; effort?: un
   patch(id, checkModel(input))
   const cfg = await repos.config(repos.byId(row(id).repo_id).path)
   const r = row(id)
-  if (r.agent === 'claude') claude.setModel(id, modelOf('claude', { modelName: modelFor(r, cfg) }), r.effort ?? undefined)
+  const { modelName, effort } = choiceFor(r, cfg)
+  if (r.agent === 'claude') claude.setModel(id, modelOf('claude', { modelName }), effort)
   return toDiscussion(r)
 }
 
 export async function create(input: { repoId: number; text: string; agent?: ProviderName; model?: string; effort?: string; images?: string[] }): Promise<Discussion> {
   const text = checkText(input.text)
   const repo = repos.byId(Number(input.repoId))
-  const agent = input.agent ?? (await repos.config(repo.path)).agents.default
+  const agent = input.agent ?? (await repos.config(repo.path)).agents.discussion
   if (!(agent in providers)) throw new HttpError(400, 'agent must be claude or codex')
   const { model, effort } = checkModel(input)
   const title = shorten(text.split('\n')[0], 80)
@@ -463,7 +471,7 @@ export async function draft(id: number, kind: unknown): Promise<HandoffDraft> {
   const files = r.worktree && existsSync(r.worktree) ? await git.worktreeChanges(r.worktree, r.base) : []
   const repoPath = repos.byId(r.repo_id).path
   const { data } = await interactive<HandoffDraft>(r.agent, {
-    cwd: repoPath, tools: 'none', schema: DRAFT_SCHEMA, modelName: defaultModel(await repos.config(repoPath), r.agent),
+    cwd: repoPath, tools: 'none', schema: DRAFT_SCHEMA, ...choice(await repos.config(repoPath), 'discussion', r.agent),
     prompt: prompts.text(prompts.read(repoPath).set, kind === 'pr' ? 'discussion-pr' : 'discussion-task', {
       base: r.base, discussion: transcript(messages(id), 60_000),
       files: files.map((f) => `- ${f.path} (${f.status}, +${f.additions} -${f.deletions})`).join('\n') || '(none)',
@@ -506,7 +514,8 @@ export function openPull(id: number, input: Partial<HandoffDraft>): Promise<Disc
     await stopChecks(id)
     await git.commitAll(r.worktree!, d.body ? `${d.title}\n\n${d.body}` : d.title)
     const sha = await git.resolveSha(r.worktree!, 'HEAD')
-    const pr = await pushAndOpenPull(repo, { branch: r.branch!, base: r.base, title: d.title, body: `${d.body}\n\nOpened by Factory from a discussion.`.trim() })
+    const pr = await pushAndOpenPull(repo, { branch: r.branch!, base: r.base, title: d.title, 
+      body: prompts.text(prompts.read(repo.path).set, 'pull-request-discussion', { about: d.body, title: d.title }) })
     const rv = await review.openReview({ repo: repo.path, base: r.base, head: r.branch!, pr: { number: pr.number, url: pr.url, title: pr.title, body: pr.body } })
     add(id, 'note', updating ? `Updated PR #${pr.number}` : `Opened PR #${pr.number}`)
     patch(id, { pr_number: pr.number, pr_url: pr.url, pr_state: 'open', pushed_sha: sha, review_key: rv.key })
@@ -526,7 +535,8 @@ function runChecks(id: number): Promise<void> {
     const checks: DiscussionChecks = { status: 'running', results: [] }
     save(checks)
     try {
-      checks.results = await runCommands((await repos.config(repos.byId(r.repo_id).path)).verify.commands, r.worktree!, abort.signal)
+      const { verify } = await repos.config(repos.byId(r.repo_id).path)
+      checks.results = await runCommands(verify.commands, r.worktree!, abort.signal, verify.timeout)
       checks.status = abort.signal.aborted ? 'stopped' : checks.results.every((x) => x.ok) ? 'passed' : 'failed'
     } catch (e) {
       checks.status = 'failed'
@@ -568,11 +578,12 @@ export function merge(id: number): Promise<DiscussionDetail> {
     if (turns.has(id)) throw new HttpError(409, 'the agent is still working: wait for it, or stop it')
     if (await unpushed(r)) throw new HttpError(409, 'there is newer code here: update the pull request first')
     if ((JSON.parse(r.checks ?? '{}') as Partial<DiscussionChecks>).status !== 'passed') throw new HttpError(409, 'the checks have not passed')
-    if ((await repos.config(repo.path)).gates.code_review !== 'off' && approval(r.review_key) !== 'approved') throw new HttpError(409, 'review the code first')
+    const cfg = await repos.config(repo.path)
+    if (cfg.gates.code_review !== 'off' && approval(r.review_key) !== 'approved') throw new HttpError(409, 'review the code first')
     const pr = await host.getPull(repo.github, r.pr_number!)
     if (!pr.merged) {
       if (pr.headSha !== r.pushed_sha) throw new HttpError(409, 'the pull request has commits that were not made here: merge it on GitHub')
-      await host.mergePull(repo.github, r.pr_number!)
+      await host.mergePull(repo.github, r.pr_number!, cfg.git.merge_method)
     }
     await merged(id)
     return detail(id)

@@ -102,7 +102,7 @@ async function execute(runId: number, setup: Setup) {
     }
     patchRun(runId, { status: 'done', tokens: r.tokens + result.tokens, cost_usd: r.cost_usd + result.costUsd, session_id: result.sessionId, finished_at: db.now() })
     dropFeedback(t.id, feedback.length)
-    await follow(runId, r.stage === 'spec' ? finishSpec(t.id, result.data, cfg) : await finishBuild(t.id, runId, result.data, result.text))
+    await follow(runId, r.stage === 'spec' ? finishSpec(t.id, result.data, cfg) : await finishBuild(t.id, runId, setup.prompts, result.data, result.text))
   } catch (e) {
     if (runRow(runId).status === 'cancelled') return
     if (steering.delete(runId)) {

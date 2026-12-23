@@ -161,3 +161,31 @@ test('an agent that changes the prompts in its task: the review marks it importa
   const r = await s.api<Review>('GET', `/api/reviews/${t.reviewKey}`)
   assert.deepEqual(r.files.map((f) => `${f.path} ${f.class}`), ['.factory/prompts/ai-review.md important', 'notes.txt boring'])
 })
+
+test('instructions, effort, tools, the time for checks and the commit text come from the files', async () => {
+  const { s, repo, repoId } = await setup(`skip: [spec]
+instructions: [CLAUDE.md]
+agents: { implement: { use: claude, effort: high }, explain: { use: claude, effort: low } }
+tools: { read: [Read, WebFetch], edit: [Read, Edit] }
+steps: [{ name: look, prompt: .factory/steps/look.md, effort: max }]
+verify: { commands: ["true"], timeout: 5m }`, {
+    'CLAUDE.md': 'We use Vue.\n', '.factory/steps/look.md': 'Look.', '.factory/prompts/commit.md': 'feat: {{title}} [{{id}}]\n',
+  })
+  const { id } = await create(s, repoId)
+  const t = await until(s, id, 'awaiting_review')
+  const call = (kind: string) => s.calls().find((c) => c.kind === kind)
+  assert.match(flag(call('implement'), '--append-system-prompt'), /The owner's instructions for this repository:\n\nCLAUDE\.md:\nWe use Vue\.$/)
+  assert.deepEqual([flag(call('implement'), '--effort'), flag(call('implement'), '--tools')], ['high', 'Read,Edit'])
+  assert.deepEqual([flag(call('step'), '--effort'), flag(call('step'), '--tools')], ['max', 'Read,WebFetch'])
+  assert.ok(!call('review').args.includes('--effort'))
+  assert.equal(git(repo, 'log', '-1', '--format=%B', t.branch!), `feat: Retry charges [${id}]`)
+  await waitFor(() => call('overview'))
+  assert.equal(flag(call('overview'), '--effort'), 'low')
+})
+
+test('a check that takes longer than verify.timeout is stopped', async () => {
+  const { s, repoId } = await setup('skip: [spec, ai_review]\nverify: { commands: ["sleep 30"], timeout: 1s }')
+  const { id } = await create(s, repoId)
+  const t = await until(s, id, 'failed')
+  assert.match(t.verify!.commands[0].output, /timed out after 1 s/)
+})

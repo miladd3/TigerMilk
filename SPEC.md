@@ -231,7 +231,7 @@ A place to talk to an agent (`claude` or `codex`) about a repository without sta
 - Each discussion has one agent session and its own git worktree and branch. The agent can read, run and change code there, and look things up on the web. It never commits or pushes.
 - Replies show while they are written. The agent stays open during the talk: it reads a message you send meanwhile, and a stop needs no restart. Another model counts at Claude's next step, and from your next message on for Codex. After 10 quiet minutes the agent closes, and your next message continues the session.
 - The agent can ask you to choose between options. Click one or answer in your own words. Older Codex models and the chat about a spec ask in plain text. At the plan limit a discussion waits and goes on like a task (§8.2).
-- Claude can start helpers for separate questions, at most 4 at once. They only read files and the web; Claude itself makes every change. The chat lists what each one is doing and what it reported, and Stop ends them too. A message you send meanwhile is read when they are done. The chat about a spec has no helpers, and neither has Codex: its helpers could write.
+- Claude can start helpers for separate questions, at most 4 at once (`discussions.helpers`). They only read files and the web; Claude itself makes every change. The chat lists what each one is doing and what it reported, and Stop ends them too. A message you send meanwhile is read when they are done. The chat about a spec has no helpers, and neither has Codex: its helpers could write.
 - You pick the model and the effort, also between replies. The list, with exact versions, comes from the agent's own CLI.
 - Each finished reply says how long it took and its tokens. Under the message box: how full the context is, the tokens, and the CLI's cost estimate. A number the CLI doesn't report is left out. Stopped replies are not counted.
 - You can paste or attach images. They are saved in the worktree, in a folder git ignores, and the agent gets their paths.
@@ -315,10 +315,22 @@ Every prompt is a Markdown file in [`server/prompts`](server/prompts/README.md).
 
 ### 7.2 Models, own steps, skipped stages
 
+The Settings page shows every option with its default.
+
 ```yaml
 agents:
-  spec: { use: claude, model: opus }   # or just: spec: claude
-  fast_model: haiku                    # the explanations on the review page
+  spec: { use: claude, model: opus, effort: high }   # or just: spec: claude
+  discussion: codex                    # a new discussion, until you pick another agent there
+  explain: { use: claude, model: haiku }   # the summary and the notes on the review page
+
+instructions: [CLAUDE.md]              # files every agent gets after its role
+
+tools:                                 # what Claude may use (read, edit, discuss, helper)
+  read: [Read, Grep, Glob, WebFetch]   # read and helper: nothing that writes or runs commands
+
+discussions: { helpers: 4 }            # 0 = none
+verify: { commands: [npm test], timeout: 10m }
+git: { merge_method: squash }          # merge | squash | rebase, on GitHub
 
 steps:                                 # run after the code is written
   - name: security-check
@@ -332,7 +344,9 @@ skip: [spec]                           # spec, ai_review
 
 A step runs an agent with your instructions, or a command. When it finds something, the code goes back to the implementing agent (it counts as a retry), or the task stops and asks you. Without a spec there is no spec approval and there are no locks. The review and the merge can't be replaced.
 
-A task keeps the pipeline it started with; Retry takes the current one.
+A task keeps the pipeline it started with; Retry takes the current one. Discussions, `git`, `limits` and the review page use the files as they are now.
+
+`instructions` files are always important in a review, like `factory.yaml`. Settings of the server are not here but in its own file (README), because agents can change files in a repo.
 
 ---
 

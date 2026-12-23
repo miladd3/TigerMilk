@@ -1,9 +1,10 @@
-// Every word Factory sends to an agent on its own account is a Markdown file in server/prompts. A repo replaces
+// The words Factory sends to an agent, and those it writes in commits and pull requests, are Markdown files in
+// server/prompts. A repo replaces
 // one by having a file with the same name in .factory/prompts (server/prompts/README.md says how).
 // What is fixed is the answer format: code reads the answers.
 import { readFileSync, readdirSync, realpathSync } from 'node:fs'
 import { join, sep } from 'node:path'
-import type { PipelineStep } from '../../shared/types.ts'
+import type { FactoryConfig } from '../../shared/types.ts'
 
 interface Def {
   /** The file has two parts, the agent's role and the message, with a line `---` between them. */
@@ -37,8 +38,14 @@ export const PROMPTS = {
   // discussions
   discussion: { needs: [] },
   'discussion-continue': { needs: [] },
+  'helper-when': { needs: [] },
+  helper: { needs: [] },
   'discussion-pr': { needs: ['discussion'], may: ['files'] },
   'discussion-task': { needs: ['discussion'], may: ['files', 'base'] },
+  // what Factory writes itself
+  commit: { needs: ['title'], may: ['summary', 'id'] },
+  'pull-request': { needs: [], may: ['about', 'title', 'id'] },
+  'pull-request-discussion': { needs: [], may: ['about', 'title'] },
 } satisfies Record<string, Def>
 
 /** Prompts of earlier versions. A repo may still have its own copy: it does nothing, and it is no mistake. */
@@ -54,6 +61,8 @@ export const DEFAULTS = Object.fromEntries(Object.keys(PROMPTS).map((id) => [id,
 export interface PromptSet {
   own: Partial<Record<PromptId, string>>
   steps: Record<string, string>
+  /** The files named under `instructions` in factory.yaml. */
+  instructions?: string
 }
 
 const SPLIT = /^---[ \t]*$/m
@@ -87,7 +96,7 @@ function repoFile(repoPath: string, path: string): string | undefined {
  * The repo's prompts, from its main checkout like factory.yaml, never from a task's worktree: an agent can't
  * change the instructions of its own task. A file with problems is not used.
  */
-export function read(repoPath: string, steps: PipelineStep[] = []): { set: PromptSet; problems: string[] } {
+export function read(repoPath: string, cfg?: Pick<FactoryConfig, 'steps' | 'instructions'>): { set: PromptSet; problems: string[] } {
   const set: PromptSet = { own: {}, steps: {} }
   const problems: string[] = []
   let files: string[] = []
@@ -108,7 +117,14 @@ export function read(repoPath: string, steps: PipelineStep[] = []): { set: Promp
     if (bad.length) problems.push(...bad.map((b) => `${path}: ${b}`))
     else set.own[id] = text
   }
-  for (const s of steps) {
+  const instructions: string[] = []
+  for (const path of cfg?.instructions ?? []) {
+    const text = repoFile(repoPath, path)
+    if (text === undefined) problems.push(`instructions: ${path} does not exist`)
+    else if (text.trim()) instructions.push(`${path}:\n${text.trim()}`)
+  }
+  if (instructions.length) set.instructions = instructions.join('\n\n')
+  for (const s of cfg?.steps ?? []) {
     if (!s.prompt) continue
     const text = repoFile(repoPath, s.prompt)
     if (text?.trim()) set.steps[s.name] = text.trim()
@@ -135,8 +151,12 @@ export function fill(set: PromptSet, id: PromptId, values: Record<string, string
   const text = set.own[id] ?? DEFAULTS[id]
   const at = (PROMPTS[id] as Def).role ? text.match(SPLIT) : null
   if (!at) return { prompt: render(text, values) }
-  return { system: render(text.slice(0, at.index), values), prompt: render(text.slice(at.index! + at[0].length), values) }
+  return { system: withInstructions(set, render(text.slice(0, at.index), values)), prompt: render(text.slice(at.index! + at[0].length), values) }
 }
+
+/** The role of an agent, with the repo's own instructions. */
+export const withInstructions = (set: PromptSet, role: string) =>
+  set.instructions ? `${role}\n\nThe owner's instructions for this repository:\n\n${set.instructions}` : role
 
 /** A prompt that is one piece of text: a role, a note, or a part of another prompt. */
 export const text = (set: PromptSet, id: PromptId, values: Record<string, string> = {}) => fill(set, id, values).prompt

@@ -3,6 +3,7 @@ import * as db from '../shared/db.ts'
 import * as git from '../shared/git.ts'
 import * as repos from '../repos/repos.ts'
 import * as review from '../review/review.ts'
+import * as prompts from '../shared/prompts.ts'
 import * as preview from './preview.ts'
 import { notify } from '../shared/events.ts'
 import { HttpError } from '../repos/repos.ts'
@@ -40,10 +41,10 @@ export async function openPullRequest(id: number) {
   const cfg = await repos.config(repo.path)
   if (cfg.git.host === 'github' && repo.github) {
     const s = spec(id)
-    const body = [
-      s ? `## Goal\n${s.goal}\n\n## Acceptance criteria\n${s.criteria.map((c) => `- [x] ${c}`).join('\n')}` : r.body,
-      `\nOpened by Factory (task #${id}) after human review.`,
-    ].join('\n')
+    const body = prompts.text(prompts.read(repo.path).set, 'pull-request', {
+      id: String(id), title: r.title,
+      about: s ? `## Goal\n${s.goal}\n\n## Acceptance criteria\n${s.criteria.map((c) => `- [x] ${c}`).join('\n')}` : r.body,
+    })
     const pr = await pushAndOpenPull(repo, { branch: r.branch!, base: r.base, title: r.title, body })
     setState(id, 'ready_to_merge', { pr_number: pr.number, pr_url: pr.url })
     notify('Pull request ready', `#${id} ${r.title}: ${pr.url}`, id)
@@ -61,7 +62,7 @@ async function mergeNow(id: number, input: { force?: boolean }): Promise<Task> {
   const r = expect(id, ['ready_to_merge'])
   const repo = repos.byId(r.repo_id)
   if (r.pr_number && repo.github) {
-    await host.mergePull(repo.github, r.pr_number)
+    await host.mergePull(repo.github, r.pr_number, (await repos.config(repo.path)).git.merge_method)
   } else if (!(await git.isAncestor(repo.path, r.branch!, r.base))) {
     // Local repo without a host: merge into base only when base is checked out and clean, like a human would.
     const current = (await git.git(repo.path, ['symbolic-ref', '--short', 'HEAD']).catch(() => '')).trim()
