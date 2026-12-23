@@ -17,6 +17,8 @@ export function useConfig(repoId: Ref<number>) {
 
   // Repo details drafts.
   const github = ref('')
+  /** Empty: TigerMilk picks the account that has access. */
+  const githubLogin = ref('')
   const defaultBranch = ref('')
   const repoMessage = ref<string | null>(null)
   const repoError = ref<string | null>(null)
@@ -48,6 +50,7 @@ export function useConfig(repoId: Ref<number>) {
       if (!r) throw new Error(`No repo with id ${id}`)
       repo.value = r
       github.value = r.github ?? ''
+      githubLogin.value = r.githubLogin ?? ''
       defaultBranch.value = r.defaultBranch
       branches.value = br.branches.includes(r.defaultBranch) ? br.branches : [r.defaultBranch, ...br.branches]
       applyDoc(cfg)
@@ -58,7 +61,7 @@ export function useConfig(repoId: Ref<number>) {
     }
   }
 
-  async function patchRepo(body: { github?: string | null; defaultBranch?: string }, done: string) {
+  async function patchRepo(body: { github?: string | null; githubLogin?: string | null; defaultBranch?: string }, done: string) {
     repoSaving.value = true
     repoMessage.value = null
     repoError.value = null
@@ -66,6 +69,7 @@ export function useConfig(repoId: Ref<number>) {
       const r = await patchJson<Repo>(`/repos/${repoId.value}`, body)
       repo.value = r
       github.value = r.github ?? ''
+      githubLogin.value = r.githubLogin ?? ''
       defaultBranch.value = r.defaultBranch
       repoMessage.value = done
     } catch (e) {
@@ -76,6 +80,7 @@ export function useConfig(repoId: Ref<number>) {
   }
 
   const saveGithub = () => patchRepo({ github: github.value.trim() || null }, 'GitHub repo saved')
+  const saveGithubLogin = () => patchRepo({ githubLogin: githubLogin.value || null }, 'GitHub account saved')
   const saveDefaultBranch = () => patchRepo({ defaultBranch: defaultBranch.value }, 'Default branch saved')
 
   async function saveConfig(commit: boolean) {
@@ -106,7 +111,7 @@ export function useConfig(repoId: Ref<number>) {
 
   return {
     repo, branches, doc, loading, loadError,
-    github, defaultBranch, repoMessage, repoError, repoSaving, saveGithub, saveDefaultBranch,
+    github, githubLogin, defaultBranch, repoMessage, repoError, repoSaving, saveGithub, saveGithubLogin, saveDefaultBranch,
     text, dirty, saving, saveProblems, saveMessage, saveConfig, discard,
   }
 }

@@ -312,7 +312,7 @@ export async function clone(url: string, dir: string, token?: string) {
 }
 
 export async function fetchBranch(repo: string, branch: string, token?: string) {
-  await git(repo, ['fetch', '--quiet', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`], { env: await tokenEnv(repo, token) }).catch(() => {})
+  await git(repo, ['fetch', '--quiet', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`], { env: await tokenEnv(repo, token) })
 }
 
 // ---------------------------------------------------------------- task worktree changes (live file list, locked paths)

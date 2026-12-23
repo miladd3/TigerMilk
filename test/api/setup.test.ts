@@ -1,10 +1,11 @@
 // A fresh server: setup code, password, sessions, connecting claude and GitHub, cloning.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { addOrigin, git, makeRepo, startServer, waitFor, writeFiles, type TestServer } from '../helpers.ts'
 import { startFakeGitHub } from '../fakes/fake-github.ts'
+import type { GithubAccount } from '../../shared/types.ts'
 
 const servers: TestServer[] = []
 after(() => Promise.all(servers.map((s) => s.stop())))
@@ -60,15 +61,26 @@ test('without a password or setup the local server stays open', async () => {
   assert.equal((await call(s, 'GET', '/api/repos')).status, 200)
 })
 
-test('claude signs in from the browser', async () => {
+test('claude is signed in on the server, and the page only says how', async () => {
   const s = await server({ FAKE_CLAUDE_LOGGED_OUT: '1' })
-  assert.equal((await s.api('GET', '/api/connect')).claude, false)
-  assert.equal((await call(s, 'POST', '/api/connect/claude/code', { code: 'good#code' })).status, 409, 'not started')
-  assert.match((await s.api('POST', '/api/connect/claude')).url, /^https:\/\/claude\.ai\/oauth/)
-  const bad = await call(s, 'POST', '/api/connect/claude/code', { code: 'bad' })
-  assert.equal(bad.status, 400)
-  assert.match(bad.body.error, /full code/)
-  assert.equal((await s.api('POST', '/api/connect/claude/code', { code: 'good#code' })).claude, true)
+  const { claude, claudeLogin } = await s.api('GET', '/api/connect')
+  assert.equal(claude, false)
+  assert.match(claudeLogin, /fake-claude\.ts auth login$/)
+  for (const path of ['/api/connect/claude', '/api/connect/claude/code']) assert.equal((await call(s, 'POST', path, { code: 'x' })).status, 404)
+  writeFileSync(join(s.agentDir, 'logged-in'), '')
+  assert.equal((await s.api('GET', '/api/connect')).claude, true)
+})
+
+test('a server where claude is already signed in has nothing to do', async () => {
+  const s = await server({ TIGERMILK_INSTALL: 'docker' })
+  const c = await s.api('GET', '/api/connect')
+  assert.equal(c.claude, true)
+  assert.equal(c.claudeLogin, undefined)
+})
+
+test('in Docker the sign-in runs inside the container', async () => {
+  const s = await server({ FAKE_CLAUDE_LOGGED_OUT: '1', TIGERMILK_INSTALL: 'docker' })
+  assert.match((await s.api('GET', '/api/connect')).claudeLogin, /^sudo docker exec -it \S+ claude auth login$/)
 })
 
 test('GitHub: the token is checked and kept private, and clones follow origin', async () => {
@@ -78,8 +90,8 @@ test('GitHub: the token is checked and kept private, and clones follow origin', 
   after(() => gh.close())
   const s = await server({ TIGERMILK_GITHUB_API: gh.url })
   assert.equal((await call(s, 'POST', '/api/connect/github', { token: 'github_pat_bad' })).status, 502)
-  assert.equal((await s.api('GET', '/api/connect')).github, false)
-  assert.equal((await s.api('POST', '/api/connect/github', { token: 'github_pat_good' })).github, true)
+  assert.deepEqual((await s.api('GET', '/api/connect')).github, [])
+  assert.deepEqual((await s.api('POST', '/api/connect/github', { token: 'github_pat_good' })).github.map((a: GithubAccount) => a.login), ['me'])
   assert.equal(statSync(join(s.dataDir, 'github-token')).mode & 0o777, 0o600)
   assert.ok(!readFileSync(join(s.dataDir, 'tigermilk.db')).includes('github_pat_good') && !s.output().includes('github_pat_good'))
 

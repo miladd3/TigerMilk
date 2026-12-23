@@ -21,7 +21,6 @@ const { busy, error, run } = useBusy()
 const code = ref('')
 const password = ref('')
 const locked = computed(() => auth.value?.state === 'setup')
-const replacingToken = ref(false)
 
 const load = () => run(async () => { await Promise.all([loadConnections(), loadRepos()]) })
 const claim = async () => {
@@ -51,16 +50,14 @@ onMounted(() => { if (!locked.value) void load() })
           Claude <span v-if="connections.claude" class="welcome-view-ok">✓ Connected</span>
         </h2>
         <ClaudeConnect v-if="!connections.claude" />
-        <p v-if="!connections.claude" class="welcome-view-lead">TigerMilk's agents work on your own Claude plan.</p>
       </section>
 
       <section class="welcome-view-step" aria-labelledby="welcome-github">
         <h2 id="welcome-github" class="welcome-view-step-title">
-          GitHub <span v-if="connections.github" class="welcome-view-ok">✓ Connected</span>
-          <span v-else class="welcome-view-note">Optional</span>
+          GitHub <span v-if="connections.github.some((a) => a.login)" class="welcome-view-ok">✓ Connected</span>
+          <span v-else-if="!connections.github.length" class="welcome-view-note">Optional</span>
         </h2>
-        <GithubConnect v-if="!connections.github || replacingToken" @saved="replacingToken = false" />
-        <BaseButton v-else-if="!connections.githubFromEnv" variant="ghost" class="welcome-view-replace" @click="replacingToken = true">Replace token</BaseButton>
+        <GithubConnect />
       </section>
 
       <section class="welcome-view-step" aria-labelledby="welcome-repo">
@@ -99,7 +96,6 @@ onMounted(() => { if (!locked.value) void load() })
 }
 .welcome-view-ok { min-width: 0; color: var(--color-ok); overflow-wrap: anywhere; }
 .welcome-view-note { color: var(--color-text-muted); font-weight: 400; }
-.welcome-view-replace { align-self: flex-start; }
 .welcome-view-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .welcome-view-next { min-height: 44px; align-self: flex-end; }
 .welcome-view-error { margin: 0; color: var(--color-important); }

@@ -110,6 +110,7 @@ function addColumn(table: string, column: string, type: string) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
   if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
 }
+addColumn('repos', 'github_login', 'TEXT')
 addColumn('tasks', 'parent_id', 'INTEGER')
 addColumn('tasks', 'discussion_id', 'INTEGER')
 /** The pipeline settings and prompts the task started with (JSON, tasks/stages.ts Setup). */

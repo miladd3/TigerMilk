@@ -1,18 +1,24 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import AppBar from '@/shared/AppBar.vue'
 import BaseButton from '@/shared/BaseButton.vue'
 import { useConfig } from './useConfig'
+import { useConnections } from '@/setup/useConnections'
 
 const route = useRoute()
 const id = computed(() => Number(route.params.id))
 
 const {
   repo, branches, doc, loading, loadError,
-  github, defaultBranch, repoMessage, repoError, repoSaving, saveGithub, saveDefaultBranch,
+  github, githubLogin, defaultBranch, repoMessage, repoError, repoSaving, saveGithub, saveGithubLogin, saveDefaultBranch,
   text, dirty, saving, saveProblems, saveMessage, saveConfig, discard,
 } = useConfig(id)
+
+const { connections, load: loadConnections } = useConnections()
+onMounted(() => loadConnections().catch(() => {}))
+/** Only worth a choice when there are several. One that was removed stays visible while it is chosen. */
+const logins = computed(() => [...new Set([...(connections.value?.github ?? []).map((a) => a.login), githubLogin.value].filter((l) => !!l))])
 
 const SOURCE: Record<string, string> = {
   worktree: 'Read from the working tree',
@@ -72,7 +78,18 @@ const gitText = computed(() => {
               </label>
               <BaseButton type="submit" class="settings-view-inline-button" aria-label="Save GitHub repo" :disabled="repoSaving">Save</BaseButton>
             </form>
-            <p class="settings-view-help">Leave empty for a local-only repo. <RouterLink to="/welcome">Claude and GitHub sign-in</RouterLink></p>
+            <p class="settings-view-help">Leave empty for a local-only repo. <RouterLink to="/welcome">Claude and GitHub accounts</RouterLink></p>
+
+            <form v-if="github && (logins.length > 1 || repo.githubLogin)" class="settings-view-inline" @submit.prevent="saveGithubLogin">
+              <label class="settings-view-field">
+                <span class="settings-view-label">GitHub account</span>
+                <select v-model="githubLogin" class="settings-view-input settings-view-name">
+                  <option value="">Automatic: the one with access</option>
+                  <option v-for="l in logins" :key="l" :value="l">{{ l }}</option>
+                </select>
+              </label>
+              <BaseButton type="submit" class="settings-view-inline-button" aria-label="Save GitHub account" :disabled="repoSaving">Save</BaseButton>
+            </form>
 
             <form class="settings-view-inline" @submit.prevent="saveDefaultBranch">
               <label class="settings-view-field">

@@ -19,7 +19,9 @@ export interface FakePull {
 
 const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim()
 
-export function startFakeGitHub(opts: { repos: Record<string, string>; token: string; port?: number }) {
+/** `token` is the login "me" and reaches every repository. `others`: more accounts by token, each with the repositories it can change and those it can only see. */
+export interface FakeAccount { login: string; write: string[]; read?: string[] }
+export function startFakeGitHub(opts: { repos: Record<string, string>; token: string; others?: Record<string, FakeAccount>; port?: number }) {
   const pulls = new Map<string, FakePull[]>()
   const requests: { method: string; path: string; auth?: string }[] = []
 
@@ -82,10 +84,18 @@ export function startFakeGitHub(opts: { repos: Record<string, string>; token: st
     }
     const file = url.pathname.match(/^\/repos\/([^/]+\/[^/]+)\/contents\/(.+)$/)
     if (file && opts.repos[file[1]]) return res.end(g(opts.repos[file[1]], 'show', `${url.searchParams.get('ref')}:${file[2]}`))
-    if (req.headers.authorization !== `Bearer ${opts.token}`) return reply(401, { message: 'Bad credentials' })
+    const token = req.headers.authorization?.replace('Bearer ', '') ?? ''
+    const who: FakeAccount | undefined = token === opts.token ? { login: 'me', write: Object.keys(opts.repos) } : opts.others?.[token]
+    if (!who) return reply(401, { message: 'Bad credentials' })
+    // Like GitHub: what you may not see isn't there, what you may only see can't be changed.
+    const about = url.pathname.match(/^\/repos\/([^/]+\/[^/]+)/)?.[1]
+    if (about && !who.write.includes(about)) {
+      if (!who.read?.includes(about)) return reply(404, { message: 'Not Found' })
+      if (req.method !== 'GET') return reply(403, { message: 'Resource not accessible by personal access token' })
+    }
     const repoJson = (slug: string) => ({ full_name: slug, private: true, clone_url: opts.repos[slug], default_branch: 'main' })
-    if (url.pathname === '/user') return reply(200, { login: 'me' })
-    if (url.pathname === '/user/repos') return reply(200, Object.keys(opts.repos).map(repoJson))
+    if (url.pathname === '/user') return reply(200, { login: who.login })
+    if (url.pathname === '/user/repos') return reply(200, [...who.write, ...(who.read ?? [])].map(repoJson))
     const one = url.pathname.match(/^\/repos\/([^/]+\/[^/]+)$/)
     if (one && opts.repos[one[1]]) return reply(200, repoJson(one[1]))
     const m = url.pathname.match(/^\/repos\/([^/]+\/[^/]+)\/pulls(?:\/(\d+))?(\/merge)?$/)

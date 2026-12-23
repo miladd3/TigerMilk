@@ -37,19 +37,6 @@ if (args[0] === 'auth' && args[1] === 'status') {
   console.log(JSON.stringify({ loggedIn, authMethod: 'claude.ai' }))
   process.exit(0)
 }
-if (args[0] === 'auth' && args[1] === 'login') {
-  console.log("Opening browser to sign in…\nIf the browser didn't open, visit:\nhttps://claude.ai/oauth/authorize?fake=1")
-  process.stdout.write('Paste code here if prompted > ')
-  for await (const line of process.stdin) {
-    if (String(line).trim() === 'good#code') {
-      mkdirSync(process.env.FAKE_AGENT_DIR!, { recursive: true })
-      writeFileSync(join(process.env.FAKE_AGENT_DIR!, 'logged-in'), '')
-      process.exit(0)
-    }
-    console.error("That doesn't look like the full code.")
-  }
-  process.exit(1)
-}
 if (args[0] === '--version') {
   console.log('9.9.9 (fake claude)')
   process.exit(0)

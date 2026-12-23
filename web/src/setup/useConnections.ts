@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { getJson, postJson } from '@/shared/http'
+import { deleteJson, getJson, postJson } from '@/shared/http'
 import type { Connections, GithubRepo, Repo } from '@shared/types'
 
 const connections = ref<Connections | null>(null)
@@ -9,14 +9,13 @@ export function useConnections() {
   async function load() {
     connections.value = await getJson<Connections>('/connect')
   }
-  const startClaude = async () => (await postJson<{ url: string }>('/connect/claude')).url
-  async function finishClaude(code: string) {
-    connections.value = await postJson<Connections>('/connect/claude/code', { code })
-  }
-  async function saveGithub(token: string) {
+  async function addGithub(token: string) {
     connections.value = await postJson<Connections>('/connect/github', { token })
+  }
+  async function removeGithub(id: string) {
+    connections.value = await deleteJson<Connections>(`/connect/github/${id}`)
   }
   const githubRepos = () => getJson<GithubRepo[]>('/connect/github/repos')
   const clone = (slug: string) => postJson<Repo>('/repos/clone', { slug })
-  return { connections, load, startClaude, finishClaude, saveGithub, githubRepos, clone }
+  return { connections, load, addGithub, removeGithub, githubRepos, clone }
 }

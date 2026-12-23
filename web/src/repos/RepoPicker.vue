@@ -41,8 +41,9 @@ const addPath = (path: string) => run(async () => {
 })
 
 onMounted(() => load().catch(() => {}))
-watch(() => connections.value?.github, async (on) => {
-  if (!on) return
+watch(() => connections.value?.github.map((a) => a.id).join(), async (accounts) => {
+  list.value = []
+  if (!accounts) return
   listError.value = null
   try {
     list.value = await githubRepos()
