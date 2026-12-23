@@ -1,3 +1,3 @@
 {{about}}
 
-Opened by Tigermilk from a discussion.
+Opened by TigerMilk from a discussion.

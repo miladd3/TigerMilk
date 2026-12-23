@@ -21,7 +21,7 @@ import { schedule } from '../agents/queue.ts'
 import type { AgentRequest } from '../agents/types.ts'
 import type { GitHost } from '../shared/github.ts'
 import type {
-  AskTarget, AskThread, ChangedFile, Decision, TigermilkConfig, FileNotes, FileView, Review, ReviewComment, ReviewRef,
+  AskTarget, AskThread, ChangedFile, Decision, TigerMilkConfig, FileNotes, FileView, Review, ReviewComment, ReviewRef,
 } from '../../shared/types.ts'
 
 interface State extends Explained {
@@ -32,7 +32,7 @@ interface State extends Explained {
   pr?: { number: number; url: string }
   commits: Review['commits']
   files: Omit<ChangedFile, 'class' | 'classSource' | 'reviewed' | 'summary' | 'aiReason' | 'blockCount'>[]
-  cfg: TigermilkConfig
+  cfg: TigerMilkConfig
   index: SymbolIndex
   aiStatus: Review['aiStatus']
   aiError?: string
@@ -208,14 +208,14 @@ async function build(row: ReviewRow): Promise<State> {
   return st
 }
 
-const ruledImportant = (path: string, cfg: TigermilkConfig) => {
+const ruledImportant = (path: string, cfg: TigerMilkConfig) => {
   const rule = classify(path, cfg)
   return rule.source === 'rule' && rule.class === 'important'
 }
 
 // ---------------------------------------------------------------- read
 
-function mustReview(f: ChangedFile, gate: TigermilkConfig['gates']['code_review']): boolean {
+function mustReview(f: ChangedFile, gate: TigerMilkConfig['gates']['code_review']): boolean {
   return gate === 'all' || (gate === 'important_only' && f.class === 'important')
 }
 

@@ -1,5 +1,5 @@
 // HTML an agent wrote, served as a sealed page (SPEC §6.5). The CSP `sandbox` header gives it an origin of
-// its own: it can run scripts, but it can't read Tigermilk's storage (where the sign-in is) or call its API.
+// its own: it can run scripts, but it can't read TigerMilk's storage (where the sign-in is) or call its API.
 // The same address works in the chat, full screen and in a new tab. A frame or a new tab can't send the
 // sign-in header, so the address itself is the secret: a random 128-bit key.
 import { randomBytes } from 'node:crypto'
@@ -35,7 +35,7 @@ export function parts(messageId: number, reply: string): ReplyPart[] {
   })
 }
 
-/** Tigermilk's styles and script go first in the head, so the page can override the styles. */
+/** TigerMilk's styles and script go first in the head, so the page can override the styles. */
 function withHead(html: string, head = HEAD): string {
   const at = html.match(/<head(?:\s[^>]*)?>/i) ?? html.match(/<html(?:\s[^>]*)?>/i) ?? html.match(/^\s*<!doctype[^>]*>/i)
   const end = at ? at.index! + at[0].length : 0
@@ -43,7 +43,7 @@ function withHead(html: string, head = HEAD): string {
 }
 
 /**
- * A spec's page is stricter than a card: only Tigermilk's own script runs (it reports the height), and nothing
+ * A spec's page is stricter than a card: only TigerMilk's own script runs (it reports the height), and nothing
  * is loaded from anywhere. The page is written by an agent that read the repository, so it must have no way
  * to send what it read elsewhere: meta (refresh), link and base do nothing here.
  */

@@ -3,7 +3,7 @@ import { matchesGlob } from 'node:path'
 import { parseDocument } from 'yaml'
 import { ALL_TOOLS, SAFE_TOOLS, TOOLS } from '../agents/types.ts'
 import { STEERING, STEP_PROMPT } from './names.ts'
-import type { AgentRole, TigermilkConfig, FileClass, ImportanceRule, PipelineStep, ProviderName } from '../../shared/types.ts'
+import type { AgentRole, TigerMilkConfig, FileClass, ImportanceRule, PipelineStep, ProviderName } from '../../shared/types.ts'
 
 export const DEFAULT_YAML = `version: 1
 
@@ -89,7 +89,7 @@ const PROVIDERS = ['claude', 'codex'] as const
 const ROLES = ['default', 'spec', 'implement', 'review', 'discussion', 'explain'] as const
 const CLASSES = ['important', 'boring'] as const
 
-function defaults(): TigermilkConfig {
+function defaults(): TigerMilkConfig {
   return {
     version: 1,
     agents: { default: 'claude', spec: 'claude', implement: 'claude', review: 'claude', discussion: 'claude', explain: 'claude' },
@@ -230,7 +230,7 @@ function steps(raw: unknown, problems: string[]): PipelineStep[] {
 }
 
 /** Validate a parsed YAML object. Unknown or bad values are reported and replaced by defaults. */
-export function validate(raw: unknown): { config: TigermilkConfig; problems: string[] } {
+export function validate(raw: unknown): { config: TigerMilkConfig; problems: string[] } {
   const problems: string[] = []
   const cfg = defaults()
   if (raw == null) return { config: cfg, problems }
@@ -282,7 +282,7 @@ export function validate(raw: unknown): { config: TigermilkConfig; problems: str
   cfg.limits.max_parallel_runs = num(l.max_parallel_runs, 'limits.max_parallel_runs', problems, 1, 16) ?? cfg.limits.max_parallel_runs
   cfg.limits.reserve_for_review = percent(l.reserve_for_review, 'limits.reserve_for_review', problems) ?? cfg.limits.reserve_for_review
   // Older files may still have a monthly cap, which does nothing, and on_limit: wait, which is what always happens now.
-  if (l.on_limit !== undefined && l.on_limit !== 'wait') problems.push('limits.on_limit: Tigermilk now always waits for the plan limit to reset; remove this line')
+  if (l.on_limit !== undefined && l.on_limit !== 'wait') problems.push('limits.on_limit: TigerMilk now always waits for the plan limit to reset; remove this line')
   cfg.limits.max_retries = num(l.max_retries, 'limits.max_retries', problems, 0, 20) ?? cfg.limits.max_retries
 
   if (r.importance !== undefined) {
@@ -337,14 +337,14 @@ export function validate(raw: unknown): { config: TigermilkConfig; problems: str
   return { config: cfg, problems }
 }
 
-export function parseConfig(text: string | null): { config: TigermilkConfig; problems: string[] } {
+export function parseConfig(text: string | null): { config: TigerMilkConfig; problems: string[] } {
   if (!text) return { config: defaults(), problems: [] }
   const doc = parseDocument(text)
   if (doc.errors.length) return { config: defaults(), problems: doc.errors.map((e) => `YAML: ${e.message.split('\n')[0]}`) }
   return validate(doc.toJS())
 }
 
-export function classify(path: string, cfg: TigermilkConfig): { class: FileClass; source: 'rule' | 'default' } {
+export function classify(path: string, cfg: TigerMilkConfig): { class: FileClass; source: 'rule' | 'default' } {
   // No rule can hide a change to the rules.
   if (STEERING.test(path) || cfg.instructions.includes(path)) return { class: 'important', source: 'rule' }
   for (const r of cfg.importance.rules) if (matchesGlob(path, r.path)) return { class: r.class, source: 'rule' }

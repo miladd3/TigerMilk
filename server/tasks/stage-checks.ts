@@ -83,7 +83,7 @@ export async function runOwnStep(runId: number, { cfg, prompts: set }: Setup, si
       cwd: wt, tools: step.tools, schema: REVIEW_SCHEMA,
       ...prompts.fill(set, 'step', {
         name: step.name, instructions: set.steps[step.name] ?? '', spec: specText(t.id) ?? taskText(t), diff: diff.slice(0, 120_000),
-        may_edit: step.tools === 'edit' ? 'You may change files; Tigermilk commits them.' : 'Only read: do not change files.',
+        may_edit: step.tools === 'edit' ? 'You may change files; TigerMilk commits them.' : 'Only read: do not change files.',
       }),
     })
     if (signal.aborted) throw new Error('cancelled')

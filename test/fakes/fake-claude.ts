@@ -143,7 +143,7 @@ const kind: Kind = schemaText.includes('touchMap') ? 'spec'
   : schemaText.includes('"notes"') ? 'notes'
   : schemaText.includes('"asked"') ? 'scope'
   : schemaText.includes('"body"') ? 'draft'
-  : flag('--append-system-prompt')?.match(/Tigermilk discussion|Tigermilk spec chat/) ? 'discuss'
+  : flag('--append-system-prompt')?.match(/TigerMilk discussion|TigerMilk spec chat/) ? 'discuss'
   : prompt.includes('Explain in simple words why') ? 'why'
   : 'ask'
 const resume = flag('--resume')

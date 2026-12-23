@@ -16,7 +16,7 @@ async function toggleNotify() {
 
 <template>
   <header class="app-bar">
-    <RouterLink to="/" class="app-bar-logo" aria-label="Tigermilk home">T</RouterLink>
+    <RouterLink to="/" class="app-bar-logo" aria-label="TigerMilk home">T</RouterLink>
     <nav class="app-bar-nav">
       <RouterLink to="/" class="app-bar-link" exact-active-class="app-bar-link--active">Home</RouterLink>
       <RouterLink to="/discussions" class="app-bar-link" active-class="app-bar-link--active">Discussions</RouterLink>

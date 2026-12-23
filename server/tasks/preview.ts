@@ -1,6 +1,6 @@
 // Preview: run the app from a task's worktree so the human can try the change before reading code.
 // The command comes from tigermilk.yaml (preview.command) and runs agent-written code, so like verify
-// commands it gets no Tigermilk secrets and runs in its own process group. One process per task and target:
+// commands it gets no TigerMilk secrets and runs in its own process group. One process per task and target:
 // 'task' runs the task's worktree, 'base' runs a detached checkout of the base branch to compare with.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createServer, connect } from 'node:net'
@@ -148,7 +148,7 @@ export async function stopTask(taskId: number) {
   await Promise.all([stop(taskId, 'task'), stop(taskId, 'base')])
 }
 
-// Don't leave dev servers behind when Tigermilk stops.
+// Don't leave dev servers behind when TigerMilk stops.
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   process.once(sig, () => {
     for (const r of running.values()) killGroup(r.proc)

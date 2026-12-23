@@ -11,10 +11,10 @@ import { host } from '../shared/github.ts'
 import { checkPull, pushAndOpenPull } from '../shared/pull.ts'
 import { spec } from './spec.ts'
 import { type TaskRow, toTask, taskRow, expect, patchTask, setState, addApproval, exclusive } from './store.ts'
-import type { TigermilkConfig, Task } from '../../shared/types.ts'
+import type { TigerMilkConfig, Task } from '../../shared/types.ts'
 
 /** The code is ready: open its review, or the pull request if nobody has to look. */
-export async function toReview(id: number, cfg: TigermilkConfig) {
+export async function toReview(id: number, cfg: TigerMilkConfig) {
   const t = taskRow(id)
   const repo = repos.byId(t.repo_id)
   const rv = await review.openReview({ repo: repo.path, base: t.base, head: t.branch!, taskId: t.id })
@@ -68,10 +68,10 @@ async function mergeNow(id: number, input: { force?: boolean }): Promise<Task> {
     const current = (await git.git(repo.path, ['symbolic-ref', '--short', 'HEAD']).catch(() => '')).trim()
     const dirty = (await git.status(repo.path)).split('\n').some((l) => l && !l.startsWith('??'))
     if (current !== r.base || dirty) {
-      if (!input.force) throw new HttpError(409, `merge it yourself: git -C ${repo.path} checkout ${r.base} && git merge --no-ff ${r.branch} (base must be checked out and clean for Tigermilk to merge)`)
+      if (!input.force) throw new HttpError(409, `merge it yourself: git -C ${repo.path} checkout ${r.base} && git merge --no-ff ${r.branch} (base must be checked out and clean for TigerMilk to merge)`)
     } else {
       try {
-        await git.git(repo.path, ['-c', 'user.name=Tigermilk', '-c', 'user.email=tigermilk@localhost', 'merge', '--no-ff', '-m', `Merge ${r.branch}: ${r.title}`, r.branch!])
+        await git.git(repo.path, ['-c', 'user.name=TigerMilk', '-c', 'user.email=tigermilk@localhost', 'merge', '--no-ff', '-m', `Merge ${r.branch}: ${r.title}`, r.branch!])
       } catch (e) {
         // Leave the human's checkout as it was, not half-merged.
         await git.git(repo.path, ['merge', '--abort']).catch(() => {})

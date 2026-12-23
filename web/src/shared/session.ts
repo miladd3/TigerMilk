@@ -1,7 +1,7 @@
 // This browser's sign-in. A token in localStorage, not a cookie: cookies are shared by every port of a
 // host name, so previews of agent-written code would receive them.
 const KEY = 'tigermilk.session'
-/** From before the app was called Tigermilk, so nobody has to sign in again. */
+/** From before the app was called TigerMilk, so nobody has to sign in again. */
 const OLD_KEY = 'factory.session'
 
 export function authHeaders(): Record<string, string> {

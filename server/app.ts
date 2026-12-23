@@ -143,7 +143,7 @@ route('POST', '/api/repos/clone', (_, __, b) => connect.clone(b.slug))
 
 route('GET', '/api/usage', () => usageReport())
 
-// a new version of Tigermilk itself
+// a new version of TigerMilk itself
 route('GET', '/api/update', () => update.state())
 route('POST', '/api/update', () => update.start())
 

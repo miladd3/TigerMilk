@@ -1,13 +1,13 @@
-# One image: Tigermilk server + UI, git, and the official claude and codex CLIs.
+# One image: TigerMilk server + UI, git, and the official claude and codex CLIs.
 # build-essential and python3 are for the projects agents work on; add more with your own `FROM tigermilk` image.
-# The CLIs log in inside the container (their state lives in /data/home); Tigermilk never reads their tokens.
+# The CLIs log in inside the container (their state lives in /data/home); TigerMilk never reads their tokens.
 
 FROM node:26-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 RUN npm ci --ignore-scripts
 COPY . .
-# optional: the Agent SDK brings a claude of its own (300 MB); Tigermilk runs the installed one.
+# optional: the Agent SDK brings a claude of its own (300 MB); TigerMilk runs the installed one.
 RUN npx vite build web && npm prune --omit=dev --omit=optional --ignore-scripts
 
 FROM node:26-bookworm-slim

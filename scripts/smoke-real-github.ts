@@ -1,10 +1,10 @@
 // Opt-in smoke test against REAL GitHub and the REAL claude CLI (haiku). Needs `gh` logged in with the
 // `repo` scope. Creates one PRIVATE throwaway repository on your account (never deleted by this script),
 // then checks:
-//   1. M1: a PR opened by someone else (here: gh) reviewed through Tigermilk (fetch refs/pull/N/head, AI passes)
-//   2. M3: a task runs to a PR that Tigermilk opens on GitHub, then Tigermilk merges it
-//   3. a Tigermilk PR merged on GitHub directly is noticed (poller) and the task becomes done
-//   4. a Tigermilk PR closed on GitHub without merging fails its task
+//   1. M1: a PR opened by someone else (here: gh) reviewed through TigerMilk (fetch refs/pull/N/head, AI passes)
+//   2. M3: a task runs to a PR that TigerMilk opens on GitHub, then TigerMilk merges it
+//   3. a TigerMilk PR merged on GitHub directly is noticed (poller) and the task becomes done
+//   4. a TigerMilk PR closed on GitHub without merging fails its task
 // The GitHub token is taken from `gh auth token` into the server's environment only; it is never printed.
 // Usage: node scripts/smoke-real-github.ts            (delete the repo afterwards: gh repo delete <name>)
 import { execFileSync } from 'node:child_process'
@@ -23,7 +23,7 @@ const dir = join(tmp('tigermilk-gh-'), name)
 
 // ---- the throwaway repo
 step(`creating private repo ${slug}`)
-gh('repo', 'create', slug, '--private', '--description', 'Throwaway repo for Tigermilk smoke tests. Safe to delete.')
+gh('repo', 'create', slug, '--private', '--description', 'Throwaway repo for TigerMilk smoke tests. Safe to delete.')
 execFileSync('git', ['init', '-q', '-b', 'main', dir])
 writeFiles(dir, {
   'package.json': '{ "type": "module" }\n',
@@ -48,7 +48,7 @@ git: { host: github, branch_prefix: tigermilk/ }
 git(dir, 'add', '-A')
 git(dir, 'commit', '-q', '-m', 'init')
 git(dir, 'remote', 'add', 'origin', `https://github.com/${slug}.git`)
-// The initial push uses your git credentials (gh); Tigermilk's own pushes use only the token it is given.
+// The initial push uses your git credentials (gh); TigerMilk's own pushes use only the token it is given.
 execFileSync('git', ['-C', dir, '-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential', 'push', '-q', '-u', 'origin', 'main'])
 
 // A PR "from someone else" for the M1 check.
@@ -97,7 +97,7 @@ try {
   const ask = await s.api('POST', `/api/reviews/${r.key}/ask`, { file: 'src/math.js', symbol: 'multiply', question: 'Does the PR description match what this does?' })
   check(!ask.messages[1].text.startsWith('⚠'), `M1: Ask answered with the PR description as context: ${ask.messages[1].text.slice(0, 140).replace(/\n/g, ' ')}`)
 
-  // ---- 2. task → Tigermilk opens a PR → Tigermilk merges it
+  // ---- 2. task → TigerMilk opens a PR → TigerMilk merges it
   const t1 = await s.api('POST', '/api/tasks', { repoId: repo.id, title: 'Add a subtract function', body: 'Add subtract(a, b) to src/math.js with a test.', start: true })
   let d = await until(t1.id, ['awaiting_review'])
   step(`task ${t1.id} ready for review (verify ${d.verify?.ok ? 'passed' : 'failed'})`)
@@ -107,11 +107,11 @@ try {
   await s.api('POST', `/api/reviews/${rv.key}/decision`, { decision: 'approved' })
   d = await until(t1.id, ['ready_to_merge'])
   const pr1 = JSON.parse(gh('pr', 'view', String(d.pr!.number), '-R', slug, '--json', 'state,headRefName,title,body'))
-  check(pr1.state === 'OPEN' && pr1.headRefName === d.branch && /Acceptance criteria/.test(pr1.body), `M3: Tigermilk pushed ${d.branch} and opened PR #${d.pr!.number} on GitHub`)
+  check(pr1.state === 'OPEN' && pr1.headRefName === d.branch && /Acceptance criteria/.test(pr1.body), `M3: TigerMilk pushed ${d.branch} and opened PR #${d.pr!.number} on GitHub`)
   await s.api('POST', `/api/tasks/${t1.id}/merge`)
   d = await task(t1.id)
   const merged1 = JSON.parse(gh('pr', 'view', String(d.pr!.number), '-R', slug, '--json', 'state'))
-  check(d.state === 'done' && merged1.state === 'MERGED', `M3: Merge in Tigermilk merged PR #${d.pr!.number} on GitHub (state ${merged1.state})`)
+  check(d.state === 'done' && merged1.state === 'MERGED', `M3: Merge in TigerMilk merged PR #${d.pr!.number} on GitHub (state ${merged1.state})`)
   const mainJs = gh('api', `repos/${slug}/contents/src/math.js`, '-H', 'Accept: application/vnd.github.raw')
   check(/subtract/.test(mainJs), 'M3: main on GitHub now has subtract')
 
@@ -130,7 +130,7 @@ try {
   const d3 = await until(t3.id, ['ready_to_merge'])
   gh('pr', 'merge', String(d2.pr!.number), '-R', slug, '--merge')
   gh('pr', 'close', String(d3.pr!.number), '-R', slug)
-  step(`merged PR #${d2.pr!.number} and closed PR #${d3.pr!.number} with gh; waiting for Tigermilk to notice`)
+  step(`merged PR #${d2.pr!.number} and closed PR #${d3.pr!.number} with gh; waiting for TigerMilk to notice`)
   const after2 = await until(t2.id, ['done'])
   check(after2.state === 'done' && after2.approvals.some((a) => a.comment === 'merged on GitHub'), `poller: PR #${d2.pr!.number} merged on GitHub → task done`)
   const after3 = await until(t3.id, ['failed'])

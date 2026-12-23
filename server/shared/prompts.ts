@@ -1,10 +1,10 @@
-// The words Tigermilk sends to an agent, and those it writes in commits and pull requests, are Markdown files in
+// The words TigerMilk sends to an agent, and those it writes in commits and pull requests, are Markdown files in
 // server/prompts. A repo replaces
 // one by having a file with the same name in .tigermilk/prompts (server/prompts/README.md says how).
 // What is fixed is the answer format: code reads the answers.
 import { readFileSync, readdirSync, realpathSync } from 'node:fs'
 import { join, sep } from 'node:path'
-import type { TigermilkConfig } from '../../shared/types.ts'
+import type { TigerMilkConfig } from '../../shared/types.ts'
 
 interface Def {
   /** The file has two parts, the agent's role and the message, with a line `---` between them. */
@@ -42,7 +42,7 @@ export const PROMPTS = {
   helper: { needs: [] },
   'discussion-pr': { needs: ['discussion'], may: ['files'] },
   'discussion-task': { needs: ['discussion'], may: ['files', 'base'] },
-  // what Tigermilk writes itself
+  // what TigerMilk writes itself
   commit: { needs: ['title'], may: ['summary', 'id'] },
   'pull-request': { needs: [], may: ['about', 'title', 'id'] },
   'pull-request-discussion': { needs: [], may: ['about', 'title'] },
@@ -92,7 +92,7 @@ function repoFile(repoPath: string, path: string): string | undefined {
   }
 }
 
-/** The folder with a repo's own prompts. `.factory` is the name from before the app was called Tigermilk. */
+/** The folder with a repo's own prompts. `.factory` is the name from before the app was called TigerMilk. */
 function ownPrompts(repoPath: string): { dir: string; files: string[] } {
   for (const dir of ['.tigermilk/prompts', '.factory/prompts']) {
     try {
@@ -106,7 +106,7 @@ function ownPrompts(repoPath: string): { dir: string; files: string[] } {
  * The repo's prompts, from its main checkout like tigermilk.yaml, never from a task's worktree: an agent can't
  * change the instructions of its own task. A file with problems is not used.
  */
-export function read(repoPath: string, cfg?: Pick<TigermilkConfig, 'steps' | 'instructions'>): { set: PromptSet; problems: string[] } {
+export function read(repoPath: string, cfg?: Pick<TigerMilkConfig, 'steps' | 'instructions'>): { set: PromptSet; problems: string[] } {
   const set: PromptSet = { own: {}, steps: {} }
   const problems: string[] = []
   const { dir, files } = ownPrompts(repoPath)

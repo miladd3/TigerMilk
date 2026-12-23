@@ -21,7 +21,7 @@ export function track(p: ChildProcess) {
   if (p.pid) live.add(p.pid)
 }
 
-// Don't leave agents behind when Tigermilk stops (runs resume after a restart).
+// Don't leave agents behind when TigerMilk stops (runs resume after a restart).
 process.once('exit', () => {
   for (const pid of live) {
     try { process.kill(-pid, 'SIGKILL') } catch { /* gone */ }

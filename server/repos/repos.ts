@@ -6,7 +6,7 @@ import * as git from '../shared/git.ts'
 import * as prompts from '../shared/prompts.ts'
 import { DEFAULT_YAML, parseConfig } from './config.ts'
 import { configFile } from './names.ts'
-import type { ConfigDoc, TigermilkConfig, Repo } from '../../shared/types.ts'
+import type { ConfigDoc, TigerMilkConfig, Repo } from '../../shared/types.ts'
 
 interface RepoRow { id: number; path: string; name: string; github: string | null; default_branch: string }
 const toRepo = (r: RepoRow): Repo => ({ id: r.id, path: r.path, name: r.name, github: r.github, defaultBranch: r.default_branch })
@@ -88,7 +88,7 @@ export async function readConfig(repoPath: string): Promise<ConfigDoc> {
   return { file, text: text ?? DEFAULT_YAML, config, source, problems: [...problems, ...prompts.read(repoPath, config).problems], gitStatus }
 }
 
-export async function config(repoPath: string): Promise<TigermilkConfig> {
+export async function config(repoPath: string): Promise<TigerMilkConfig> {
   return (await readConfig(repoPath)).config
 }
 

@@ -26,7 +26,7 @@ export interface PipelineStep {
   agent?: ProviderName
   model?: string
   effort?: string
-  /** edit: it may change files, and Tigermilk commits what it changed. */
+  /** edit: it may change files, and TigerMilk commits what it changed. */
   tools: 'read' | 'edit'
   /** implement: back to the agent that writes the code, with what the step found. ask_me: the human decides. */
   on_fail: 'implement' | 'ask_me'
@@ -40,7 +40,7 @@ export type MergeMethod = 'merge' | 'squash' | 'rebase'
 /** Who does what. discussion: a new discussion. explain: the summary and the notes on the review page. */
 export type AgentRole = 'default' | 'spec' | 'implement' | 'review' | 'discussion' | 'explain'
 
-export interface TigermilkConfig {
+export interface TigerMilkConfig {
   version: 1
   agents: Record<AgentRole, ProviderName>
   /** Models by name, where tigermilk.yaml sets one (`spec: { use: claude, model: opus }`). fast: the one for `explain`. */
@@ -76,7 +76,7 @@ export interface ConfigDoc {
   file: string
   /** Raw YAML as stored in the repo (or the default text when the file does not exist). */
   text: string
-  config: TigermilkConfig
+  config: TigerMilkConfig
   /** Where the config came from. */
   source: 'worktree' | 'head' | 'default'
   /** Problems found while reading; the config falls back to defaults for those parts. */
@@ -87,7 +87,7 @@ export interface ConfigDoc {
 
 // ---------------------------------------------------------------- repos
 
-/** Whether this browser may use Tigermilk. `password` is false on an open (localhost) server. */
+/** Whether this browser may use TigerMilk. `password` is false on an open (localhost) server. */
 export interface AuthState {
   state: 'ok' | 'login' | 'setup'
   password: boolean
@@ -175,7 +175,7 @@ export interface FileNotes {
 
 export type AgentName = ProviderName | 'copilot'
 
-/** Something the human asked a coding agent: on a Tigermilk task or discussion, or in a session on this machine. */
+/** Something the human asked a coding agent: on a TigerMilk task or discussion, or in a session on this machine. */
 export interface AgentPrompt {
   /** P1, P2, … in the order they were asked. */
   id: string
@@ -230,7 +230,7 @@ export interface ChangedFile {
   ask?: FileAsk
 }
 
-export type GateMode = TigermilkConfig['gates']['code_review']
+export type GateMode = TigerMilkConfig['gates']['code_review']
 
 export interface Review {
   key: string
@@ -252,7 +252,7 @@ export interface Review {
   notesError?: string
   /** What the human asked the agents that wrote this change. Empty: not known. */
   prompts: AgentPrompt[]
-  /** Where the prompts are from: a Tigermilk task, or the agents' session logs on this machine. */
+  /** Where the prompts are from: a TigerMilk task, or the agents' session logs on this machine. */
   promptSource: 'task' | 'logs'
   /** 'pending' while the prompts are being found. */
   askStatus: 'pending' | 'done'
@@ -421,7 +421,7 @@ export interface SentPrompt {
   at: string
   agent: ProviderName
   model: string
-  /** Added to the CLI's own instructions, which Tigermilk can't see. */
+  /** Added to the CLI's own instructions, which TigerMilk can't see. */
   system: string
   prompt: string
   /** JSON schema of the answer. */
@@ -433,7 +433,7 @@ export interface RunEvent {
   id: number
   runId: number
   at: string
-  /** locked: the agent changed locked paths (text = the paths, one per line); Tigermilk reverted them. */
+  /** locked: the agent changed locked paths (text = the paths, one per line); TigerMilk reverted them. */
   kind: 'text' | 'tool' | 'status' | 'error' | 'locked'
   text: string
 }
@@ -548,7 +548,7 @@ export interface ReviewComment {
 
 // ---------------------------------------------------------------- discussions (SPEC §6.5)
 
-/** interrupted = Tigermilk stopped while the agent was answering. */
+/** interrupted = TigerMilk stopped while the agent was answering. */
 export type DiscussionStatus = 'idle' | 'running' | 'waiting_limit' | 'interrupted'
 
 export interface Discussion {
@@ -596,7 +596,7 @@ export interface Helper {
 export interface DiscussionMessage {
   id: number
   at: string
-  /** tool = one step ("Read src/a.ts"); note = something Tigermilk did or saw. */
+  /** tool = one step ("Read src/a.ts"); note = something TigerMilk did or saw. */
   role: 'you' | 'agent' | 'tool' | 'helper' | 'note' | 'error'
   parts: ReplyPart[]
   helper?: Helper

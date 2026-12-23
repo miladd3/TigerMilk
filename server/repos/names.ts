@@ -15,7 +15,7 @@ export async function configFile(repoPath: string): Promise<string> {
   return CONFIG_FILE
 }
 
-/** The files that steer Tigermilk itself. */
+/** The files that steer TigerMilk itself. */
 export const STEERING = /^((tigermilk|factory)\.yaml$|\.(tigermilk|factory)\/)/
 
 /** Instructions of a step of the repo's own. */

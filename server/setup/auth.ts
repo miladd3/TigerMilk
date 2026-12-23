@@ -1,4 +1,4 @@
-// Who may use this Tigermilk. One password (SPEC §3): TIGERMILK_PASSWORD, or one chosen on the welcome page.
+// Who may use this TigerMilk. One password (SPEC §3): TIGERMILK_PASSWORD, or one chosen on the welcome page.
 // With TIGERMILK_SETUP=1 (the Docker image) a fresh server stays locked until someone enters the one-time
 // setup code, which only a person with access to the machine can read.
 //
@@ -80,7 +80,7 @@ function guard<T>(check: () => T | null, message: string): T {
 const plain = (s: unknown) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
 
 export function setup(body: { code?: unknown; password?: unknown }) {
-  if (!needsSetup()) throw new HttpError(409, 'This Tigermilk is already set up.')
+  if (!needsSetup()) throw new HttpError(409, 'This TigerMilk is already set up.')
   if (typeof body.password !== 'string' || body.password.length < 8) throw new HttpError(400, 'Use at least 8 characters for the password.')
   guard(() => same(plain(body.code), plain(readFileSync(CODE_FILE, 'utf8'))), 'That setup code is not right.')
   const salt = randomBytes(16).toString('hex')
@@ -90,7 +90,7 @@ export function setup(body: { code?: unknown; password?: unknown }) {
 }
 
 export function login(body: { password?: unknown }) {
-  if (needsSetup()) throw new HttpError(409, 'This Tigermilk is not set up yet.')
+  if (needsSetup()) throw new HttpError(409, 'This TigerMilk is not set up yet.')
   const given = String(body.password ?? '')
   guard(() => {
     if (env.password) return same(given, env.password)

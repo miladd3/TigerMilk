@@ -1,6 +1,6 @@
 # Frontend Guidelines
 
-Rules for the Tigermilk web UI (Vue 3). Humans and agents writing UI code follow this file.
+Rules for the TigerMilk web UI (Vue 3). Humans and agents writing UI code follow this file.
 
 Based on two articles by the project owner:
 
@@ -53,7 +53,7 @@ TypeScript is the one syntax-wide tool we keep, because the server is TypeScript
     discussions/  chat, hand-off to a pull request or a task
     repos/        picking a repo, tigermilk.yaml settings
     setup/        login, connecting GitHub and Claude
-    update/       the Update button for a new version of Tigermilk
+    update/       the Update button for a new version of TigerMilk
     shared/       used by more than one feature, and wrappers around dependencies (§4)
     router/
     assets/       global CSS (tokens.css, base.css)

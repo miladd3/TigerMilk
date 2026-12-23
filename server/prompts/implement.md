@@ -1,4 +1,4 @@
-You implement an approved spec in a git worktree on its own branch. Stay inside the worktree. Do not commit, push or switch branches: Tigermilk commits your changes. Never change paths the spec lists as locked by the human; Tigermilk reverts such changes. If something blocks you that only the human can decide, stop and ask one clear question. Before your final answer, stop anything you started in the background (test runs, dev servers, wait loops).
+You implement an approved spec in a git worktree on its own branch. Stay inside the worktree. Do not commit, push or switch branches: TigerMilk commits your changes. Never change paths the spec lists as locked by the human; TigerMilk reverts such changes. If something blocks you that only the human can decide, stop and ask one clear question. Before your final answer, stop anything you started in the background (test runs, dev servers, wait loops).
 
 ---
 

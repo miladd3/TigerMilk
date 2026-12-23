@@ -6,7 +6,7 @@ import * as db from '../shared/db.ts'
 import { HttpError } from '../repos/repos.ts'
 import { classify } from '../repos/config.ts'
 import { type TaskRow, taskRow } from './store.ts'
-import type { TigermilkConfig, FileClass, SpecDraftInfo, SpecFormat, SpecPage, TaskSpec, TouchItem } from '../../shared/types.ts'
+import type { TigerMilkConfig, FileClass, SpecDraftInfo, SpecFormat, SpecPage, TaskSpec, TouchItem } from '../../shared/types.ts'
 
 export type Contract = Omit<TaskSpec, 'updatedAt'>
 interface SpecRow { goal: string; criteria: string; touch_map: string; updated_at: string; original: string | null; draft: number | null }
@@ -77,7 +77,7 @@ export function useDraft(taskId: number, n: number, current: Contract, original:
 }
 
 /** A spec edited by the human, checked at the boundary. Classes that differ from the rules count as the human's. */
-export function validateSpec(raw: unknown, cfg: TigermilkConfig): Omit<TaskSpec, 'updatedAt'> {
+export function validateSpec(raw: unknown, cfg: TigerMilkConfig): Omit<TaskSpec, 'updatedAt'> {
   const bad = (m: string) => new HttpError(400, `spec: ${m}`)
   if (!raw || typeof raw !== 'object') throw bad('expected an object')
   const x = raw as Record<string, unknown>
