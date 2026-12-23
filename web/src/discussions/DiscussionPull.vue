@@ -43,7 +43,7 @@ const canMerge = computed(() => checks.value?.status === 'passed' && (props.disc
 </template>
 
 <style scoped>
-.discussion-pull { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-box); background: var(--color-surface-2); }
+.discussion-pull { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); background: var(--color-surface-2); }
 .discussion-pull-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-4); }
 .discussion-pull-link { font-weight: 700; color: var(--color-text); }
 .discussion-pull-fact { font-size: var(--text-sm); color: var(--color-text-muted); }
@@ -55,7 +55,7 @@ const canMerge = computed(() => checks.value?.status === 'passed' && (props.disc
 .discussion-pull-output-text { max-height: 260px; margin: var(--space-2) 0 0; padding: var(--space-2); background: var(--color-surface); overflow: auto; }
 .discussion-pull-note { margin: 0; font-size: var(--text-sm); }
 .discussion-pull-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.discussion-pull-button { min-height: 36px; border-radius: var(--radius-control); padding: 0 var(--space-4); }
+.discussion-pull-button { min-height: 36px; padding: 0 var(--space-4); }
 .discussion-pull-review {
   display: inline-flex;
   align-items: center;

@@ -19,7 +19,6 @@ const value = defineModel<string | number>({ required: true })
   min-height: 32px;
   padding: 0 22px 0 var(--space-2);
   border: none;
-  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-muted);
   font-size: var(--text-sm);

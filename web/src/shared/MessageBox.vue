@@ -73,7 +73,7 @@ function onKey(e: KeyboardEvent) {
 </template>
 
 <style scoped>
-.message-box { border: 1px solid var(--color-border); border-radius: var(--radius-box); background: var(--color-surface); &:focus-within { border-color: var(--color-text-muted); } }
+.message-box { border: 1px solid var(--color-border); background: var(--color-surface); &:focus-within { border-color: var(--color-text-muted); } }
 .message-box-input {
   display: block;
   width: 100%;
@@ -90,10 +90,10 @@ function onKey(e: KeyboardEvent) {
 }
 .message-box-bar { display: flex; align-items: center; gap: 2px; padding: var(--space-1) var(--space-2) var(--space-2); }
 .message-box-images { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: var(--space-2) var(--space-4); list-style: none; }
-.message-box-image { display: block; padding: 0; border: none; border-radius: var(--radius-control); background: none; overflow: hidden; cursor: pointer; &:hover { opacity: 0.6; } }
+.message-box-image { display: block; padding: 0; border: none; background: none; overflow: hidden; cursor: pointer; &:hover { opacity: 0.6; } }
 .message-box-thumb { display: block; width: 56px; height: 56px; object-fit: cover; }
 .message-box-icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.message-box-attach { position: relative; flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-control); color: var(--color-text-muted); &:hover { background: var(--color-surface-2); color: var(--color-text); } &:focus-within { outline: 2px solid var(--color-focus); } }
+.message-box-attach { position: relative; flex: none; display: grid; place-items: center; width: 36px; height: 36px; color: var(--color-text-muted); &:hover { background: var(--color-surface-2); color: var(--color-text); } &:focus-within { outline: 2px solid var(--color-focus); } }
 .message-box-file { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; &::file-selector-button { cursor: pointer; } }
 .message-box-send {
   flex: none;
@@ -104,7 +104,6 @@ function onKey(e: KeyboardEvent) {
   margin-left: auto;
   padding: 0;
   border: none;
-  border-radius: 50%;
   background: var(--color-accent);
   color: var(--color-accent-text);
   cursor: pointer;

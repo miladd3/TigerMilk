@@ -77,13 +77,13 @@ onMounted(() => load().finally(() => (reposLoaded.value = true)))
 .discussions-view-empty { margin: 0; color: var(--color-text-muted); text-align: center; & a { color: var(--color-text); } }
 .discussions-view-error { margin: 0; color: var(--color-important); }
 .discussions-view-list { margin: var(--space-4) 0 0; padding: 0; list-style: none; }
-.discussions-view-row { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; padding: 0 var(--space-4); border-radius: var(--radius-control); color: var(--color-text); text-decoration: none; &:hover { background: var(--color-surface-2); } }
+.discussions-view-row { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; padding: 0 var(--space-4); color: var(--color-text); text-decoration: none; &:hover { background: var(--color-surface-2); } }
 .discussions-view-row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .discussions-view-row-sub { flex: none; font-size: var(--text-sm); color: var(--color-text-muted); }
 .discussions-view-row-pr { flex: none; font-size: var(--text-sm); color: var(--color-select); }
 .discussions-view-row-pr--merged { color: var(--color-ok); }
 .discussions-view-row-pr--closed { color: var(--color-text-muted); }
-.discussions-view-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--color-border); }
+.discussions-view-dot { flex: none; width: 7px; height: 7px; background: var(--color-border); }
 .discussions-view-dot--running { background: var(--color-select); animation: discussions-view-pulse 1.4s ease-in-out infinite; }
 .discussions-view-dot--waiting_limit { background: var(--color-warn); }
 .discussions-view-dot--interrupted { background: var(--color-important); }

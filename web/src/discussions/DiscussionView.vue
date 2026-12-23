@@ -168,7 +168,6 @@ watch(form, (f) => { if (f) void nextTick(toEnd) })
   min-height: 32px;
   padding: 0 10px;
   border: none;
-  border-radius: var(--radius-control);
   background: none;
   color: var(--color-text-muted);
   font-size: var(--text-sm);
@@ -178,10 +177,10 @@ watch(form, (f) => { if (f) void nextTick(toEnd) })
 }
 .discussion-view-action--main, .discussion-view-action--main:hover:not(:disabled) { margin-left: var(--space-1); background: var(--color-accent); color: var(--color-accent-text); font-weight: 600; }
 .discussion-view-action--danger, .discussion-view-action--danger:hover:not(:disabled) { color: var(--color-important); font-weight: 600; }
-.discussion-view-limit { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-control); background: var(--color-warn-soft); font-size: var(--text-sm); }
+.discussion-view-limit { margin: 0; padding: var(--space-3) var(--space-4); background: var(--color-warn-soft); font-size: var(--text-sm); }
 .discussion-view-interrupted { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); color: var(--color-text-muted); font-size: var(--text-sm); }
 .discussion-view-tasks { margin: 0; padding: 0; list-style: none; }
-.discussion-view-task { display: flex; align-items: center; gap: var(--space-3); min-height: 40px; padding: var(--space-2) var(--space-4); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-text); font-size: var(--text-sm); text-decoration: none; &:hover .discussion-view-task-title { text-decoration: underline; text-underline-offset: 3px; } }
+.discussion-view-task { display: flex; align-items: center; gap: var(--space-3); min-height: 40px; padding: var(--space-2) var(--space-4); background: var(--color-surface-2); color: var(--color-text); font-size: var(--text-sm); text-decoration: none; &:hover .discussion-view-task-title { text-decoration: underline; text-underline-offset: 3px; } }
 .discussion-view-tasks li + li { margin-top: var(--space-1); }
 .discussion-view-task-title { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .discussion-view-task-state { flex: none; color: var(--color-text-muted); }

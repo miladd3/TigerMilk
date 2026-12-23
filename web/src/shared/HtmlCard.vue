@@ -60,8 +60,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* Not clipped, and the frame ends above the round corners: a frame with clipped corners can miss clicks on a phone. */
-.html-card { margin: 0; padding-bottom: var(--radius-box); border: 1px solid var(--color-border); border-radius: var(--radius-box); background: var(--color-surface); min-width: 0; }
+.html-card { margin: 0; border: 1px solid var(--color-border); background: var(--color-surface); min-width: 0; }
 .html-card-bar {
   display: flex;
   align-items: center;
@@ -76,7 +75,6 @@ onBeforeUnmount(() => {
   min-height: 30px;
   padding: 0 10px;
   border: none;
-  border-radius: var(--radius-control);
   background: none;
   color: var(--color-text);
   font-size: var(--text-sm);

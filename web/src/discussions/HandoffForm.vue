@@ -51,14 +51,14 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.handoff-form { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-box); background: var(--color-surface-2); }
-.handoff-form :deep(.text-field-input) { border-radius: var(--radius-control); font-family: inherit; }
+.handoff-form { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); background: var(--color-surface-2); }
+.handoff-form :deep(.text-field-input) { font-family: inherit; }
 .handoff-form-heading { margin: 0; font-size: 16px; }
 .handoff-form-field { display: flex; flex-direction: column; gap: 4px; }
 .handoff-form-label { font-size: var(--text-sm); font-weight: 500; }
-.handoff-form-body { padding: 8px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-bg); font-size: 16px; line-height: 1.45; resize: vertical; &:focus { outline: none; border-color: var(--color-select); box-shadow: inset 0 0 0 1px var(--color-select); } }
+.handoff-form-body { padding: 8px 12px; border: 1px solid var(--color-border); background: var(--color-bg); font-size: 16px; line-height: 1.45; resize: vertical; &:focus { outline: none; border-color: var(--color-select); box-shadow: inset 0 0 0 1px var(--color-select); } }
 .handoff-form-effect { margin: 0; color: var(--color-text-muted); font-size: var(--text-sm); }
 .handoff-form-actions { display: flex; gap: var(--space-2); }
-.handoff-form-button { min-height: 36px; border-radius: var(--radius-control); padding: 0 var(--space-4); }
+.handoff-form-button { min-height: 36px; padding: 0 var(--space-4); }
 .handoff-form-error { margin: 0; color: var(--color-important); font-size: var(--text-sm); overflow-wrap: anywhere; }
 </style>

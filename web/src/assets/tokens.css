@@ -14,8 +14,6 @@
   --space-4: 16px;
   --space-6: 24px;
   /* The chat is soft: no frames, a few quiet surfaces. */
-  --radius-control: 8px;
-  --radius-box: 16px;
   /* Sharp edges everywhere else. */
   --radius-sm: 0;
   --radius-md: 0;

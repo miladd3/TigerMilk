@@ -90,7 +90,7 @@ const lastSteps = computed(() => items.value.at(-1)?.kind === 'steps')
 .discussion-thread-item { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .discussion-thread-item:empty { display: none; }
 /* You are on the right, in a quiet bubble; the agent is plain text over the full width. */
-.discussion-thread-item--you { align-self: flex-end; gap: var(--space-1); max-width: 85%; margin-top: var(--space-3); padding: 10px var(--space-4); border-radius: var(--radius-box); background: var(--color-surface-2); font-size: 15px; line-height: 1.5; }
+.discussion-thread-item--you { align-self: flex-end; gap: var(--space-1); max-width: 85%; margin-top: var(--space-3); padding: 10px var(--space-4); background: var(--color-surface-2); font-size: 15px; line-height: 1.5; }
 .discussion-thread-plain { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .discussion-thread-images { font-size: var(--text-sm); color: var(--color-text-muted); }
 .discussion-thread-item--note { color: var(--color-text-muted); font-size: var(--text-sm); }
@@ -106,8 +106,8 @@ const lastSteps = computed(() => items.value.at(-1)?.kind === 'steps')
   & :deep(ul), & :deep(ol) { padding-left: 20px; }
   & :deep(li) { margin-bottom: 2px; }
   & :deep(a) { color: var(--color-text); text-underline-offset: 3px; }
-  & :deep(code) { padding: 1px 5px; border-radius: 4px; background: var(--color-surface-2); font-size: 0.9em; }
-  & :deep(pre) { padding: var(--space-3) var(--space-4); border-radius: var(--radius-control); background: var(--color-surface-2); font-size: var(--text-sm); overflow-x: auto; overflow-wrap: normal; }
+  & :deep(code) { padding: 1px 5px; background: var(--color-surface-2); font-size: 0.9em; }
+  & :deep(pre) { padding: var(--space-3) var(--space-4); background: var(--color-surface-2); font-size: var(--text-sm); overflow-x: auto; overflow-wrap: normal; }
   & :deep(pre code) { padding: 0; }
   & :deep(table) { display: block; width: fit-content; max-width: 100%; border-collapse: collapse; font-size: var(--text-md); overflow-x: auto; overflow-wrap: normal; }
   & :deep(th), & :deep(td) { padding: 6px 24px 6px 0; border-bottom: 1px solid var(--color-border); text-align: left; vertical-align: top; }
@@ -124,7 +124,7 @@ const lastSteps = computed(() => items.value.at(-1)?.kind === 'steps')
 .discussion-thread-steps-list { margin: var(--space-1) 0 0; padding: 0; font-family: var(--font-code); line-height: 1.7; list-style: none; overflow-wrap: anywhere; }
 
 .discussion-thread-drawing { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-sm); color: var(--color-text-muted); }
-.discussion-thread-pulse { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--color-select); animation: discussion-thread-pulse 1.4s ease-in-out infinite; }
+.discussion-thread-pulse { flex: none; width: 8px; height: 8px; background: var(--color-select); animation: discussion-thread-pulse 1.4s ease-in-out infinite; }
 @keyframes discussion-thread-pulse { 50% { opacity: 0.25; } }
 @media (max-width: 760px), (pointer: coarse) {
   .discussion-thread-steps-head { min-height: 36px; }

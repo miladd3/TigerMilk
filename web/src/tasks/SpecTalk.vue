@@ -92,7 +92,7 @@ function putInSpec() {
 .spec-talk-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .spec-talk-button { min-height: 32px; padding: 0 var(--space-3); border: 1px solid var(--color-text); background: var(--color-surface); color: var(--color-text); font-weight: 600; cursor: pointer; &:hover:not(:disabled) { background: var(--color-select-soft); } &:disabled { opacity: 0.5; cursor: default; } }
 .spec-talk-modes { display: flex; }
-.spec-talk-mode { min-height: 32px; padding: 0 var(--space-3); border: none; border-radius: var(--radius-control); background: none; color: var(--color-text-muted); font-size: var(--text-sm); cursor: pointer; }
+.spec-talk-mode { min-height: 32px; padding: 0 var(--space-3); border: none; background: none; color: var(--color-text-muted); font-size: var(--text-sm); cursor: pointer; }
 .spec-talk-mode--on { background: var(--color-surface-2); color: var(--color-text); font-weight: 600; }
 @media (max-width: 760px), (pointer: coarse) {
   .spec-talk-button, .spec-talk-mode { min-height: 36px; }
