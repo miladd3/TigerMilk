@@ -6,10 +6,10 @@ import { modelOf } from '../agents/model.ts'
 import type { AgentRequest, AgentResult } from '../agents/types.ts'
 import { choiceFor } from './stages.ts'
 import { type RunRow, log } from './store.ts'
-import type { TigermilkConfig } from '../../shared/types.ts'
+import type { TigerMilkConfig } from '../../shared/types.ts'
 
 /** Send one request to the run's agent, and keep exactly what was sent. */
-export async function callAgent<T>(r: RunRow, cfg: TigermilkConfig, signal: AbortSignal, req: AgentRequest): Promise<AgentResult<T>> {
+export async function callAgent<T>(r: RunRow, cfg: TigerMilkConfig, signal: AbortSignal, req: AgentRequest): Promise<AgentResult<T>> {
   const { modelName, effort } = choiceFor(cfg, r.stage, r.agent)
   db.run('INSERT INTO run_prompts (run_id, at, agent, model, system, prompt, answer, resumed) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     r.id, db.now(), r.agent, modelOf(r.agent, { ...req, modelName }), req.system ?? '', req.prompt, JSON.stringify(req.schema, null, 2) ?? '', r.session_id ? 1 : 0)

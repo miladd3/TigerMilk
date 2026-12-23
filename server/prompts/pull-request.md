@@ -1,3 +1,3 @@
 {{about}}
 
-Opened by Tigermilk (task #{{id}}) after human review.
+Opened by TigerMilk (task #{{id}}) after human review.

@@ -1,6 +1,6 @@
-The Update button runs `install.sh` of the new commit through `systemd-run --user`, not as a child of Tigermilk.
+The Update button runs `install.sh` of the new commit through `systemd-run --user`, not as a child of TigerMilk.
 
-`install.sh` restarts Tigermilk, and systemd then kills everything Tigermilk started, so a child would be killed halfway. A unit of its own survives. It writes to `data/update.log` (first line: the commit), which the restarted Tigermilk reads to say why an update failed.
+`install.sh` restarts TigerMilk, and systemd then kills everything TigerMilk started, so a child would be killed halfway. A unit of its own survives. It writes to `data/update.log` (first line: the commit), which the restarted TigerMilk reads to say why an update failed.
 
 The running commit comes from the archive GitHub serves (`git get-tar-commit-id`) and is saved in `app/version.env`, next to the code, so it is right again when a failed update puts the old folder back. A checkout and `--build` have no version and never look for updates.
 

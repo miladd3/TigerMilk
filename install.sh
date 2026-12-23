@@ -1,10 +1,10 @@
 #!/bin/sh
-# Install or update Tigermilk on a Linux server. Run the same command again to update; data is kept.
+# Install or update TigerMilk on a Linux server. Run the same command again to update; data is kept.
 #
 # In Docker (the default; as root or with sudo). Agents are walled off from the server in the container:
 #   curl -fsSL https://raw.githubusercontent.com/miladd3/tigermilk/main/install.sh | sh
 #
-# Without Docker, as the user Tigermilk runs as. Agents get that user's rights and use the server's tools,
+# Without Docker, as the user TigerMilk runs as. Agents get that user's rights and use the server's tools,
 # so it must be a user without sudo or docker:
 #   curl -fsSL https://raw.githubusercontent.com/miladd3/tigermilk/main/install.sh | sh -s -- --native
 #
@@ -69,7 +69,7 @@ install_docker() {
   root docker compose version >/dev/null 2>&1 || die "Docker's compose plugin is missing. Install docker-compose-plugin and run this again."
 }
 
-# Puts Tigermilk on the tailnet over HTTPS. Sets URL on success.
+# Puts TigerMilk on the tailnet over HTTPS. Sets URL on success.
 use_tailscale() {
   case ${TIGERMILK_TAILSCALE:-} in
     yes) ;;
@@ -79,7 +79,7 @@ use_tailscale() {
         # An update keeps the choice made at install time.
         [ "$(saved "${VAR}_TAILSCALE")" = yes ] || return 1
       else
-        ask "Reach Tigermilk from anywhere, privately, with Tailscale?" || return 1
+        ask "Reach TigerMilk from anywhere, privately, with Tailscale?" || return 1
       fi ;;
   esac
   have tailscale || { step "Installing Tailscale"; run_remote https://tailscale.com/install.sh; }
@@ -108,9 +108,9 @@ done_message() {
     esac
   fi
   say ""
-  printf '\033[32m✓ Tigermilk is running\033[0m\n'
+  printf '\033[32m✓ TigerMilk is running\033[0m\n'
   if [ "$URL" = "http://127.0.0.1:$PORT" ]; then
-    say "  This server has no private address, so Tigermilk only listens on the server itself."
+    say "  This server has no private address, so TigerMilk only listens on the server itself."
     say "  On your computer:  ssh -L $PORT:127.0.0.1:$PORT $(id -un)@${IP:-this-server}"
   fi
   say "  Open  $URL"
@@ -128,7 +128,7 @@ main_docker() {
     IMAGE=${TIGERMILK_IMAGE:-$(saved "${VAR}_IMAGE")}
     [ "$IMAGE" != "$OLD_IMAGE" ] || IMAGE=$DEFAULT_IMAGE
     IMAGE=${IMAGE:-$DEFAULT_IMAGE}
-    [ -n "$IMAGE" ] || die "Tigermilk's image is not published yet. From a source checkout, run: sh install.sh --build ."
+    [ -n "$IMAGE" ] || die "TigerMilk's image is not published yet. From a source checkout, run: sh install.sh --build ."
   fi
   PORT=${TIGERMILK_PORT:-$(saved "${VAR}_PORT")}
   PORT=${PORT:-4317}
@@ -136,9 +136,9 @@ main_docker() {
   install_docker
 
   if [ -n "$BUILD" ]; then
-    step "Building Tigermilk (a few minutes)"
+    step "Building TigerMilk (a few minutes)"
     root docker build -q -t "$IMAGE" "$BUILD" >/dev/null || die "The build failed."
-  elif ! { step "Downloading Tigermilk"; root docker pull -q "$IMAGE" >/dev/null 2>&1; }; then
+  elif ! { step "Downloading TigerMilk"; root docker pull -q "$IMAGE" >/dev/null 2>&1; }; then
     root docker image inspect "$IMAGE" >/dev/null 2>&1 || die "Could not download $IMAGE"
     say "  Not downloaded; using the copy of $IMAGE already here."
   fi
@@ -154,12 +154,12 @@ main_docker() {
   BIND=${BIND:-$(saved "${VAR}_BIND")}
   BIND=${BIND:-$(default_bind)}
 
-  step "Starting Tigermilk"
+  step "Starting TigerMilk"
   root mkdir -p "$DIR"
-  # Tigermilk's settings, kept on update. It can hold secrets.
+  # TigerMilk's settings, kept on update. It can hold secrets.
   root touch "$DIR/$NAME.env" && root chmod 600 "$DIR/$NAME.env"
   root tee "$DIR/compose.yaml" >/dev/null <<YAML
-# Written by Tigermilk's install.sh; changes here are lost on update. Put yours in compose.override.yaml.
+# Written by TigerMilk's install.sh; changes here are lost on update. Put yours in compose.override.yaml.
 name: $NAME
 services:
   $NAME:
@@ -174,7 +174,7 @@ volumes:
     name: $NAME-data
 YAML
   printf '%s\n' "${VAR}_IMAGE=$IMAGE" "${VAR}_PORT=$PORT" "${VAR}_BIND=$BIND" "${VAR}_TAILSCALE=$TS" | root tee "$DIR/.env" >/dev/null
-  compose --progress quiet up -d --wait || { compose logs --tail 20 || true; die "Tigermilk did not start."; }
+  compose --progress quiet up -d --wait || { compose logs --tail 20 || true; die "TigerMilk did not start."; }
 
   CODE=$(compose exec -T "$NAME" cat /data/setup-code </dev/null 2>/dev/null || true)
   done_message
@@ -182,7 +182,7 @@ YAML
 
 # ---------------------------------------------------------------- native
 
-# Node 24 (LTS) into Tigermilk's own folder, checked against nodejs.org's checksums.
+# Node 24 (LTS) into TigerMilk's own folder, checked against nodejs.org's checksums.
 install_node() {
   case $(uname -m) in x86_64) arch=x64 ;; *) arch=arm64 ;; esac
   base=https://nodejs.org/dist/latest-v24.x
@@ -215,17 +215,17 @@ install_app() {
   new=$HOME_DIR/app.new
   rm -rf "$new" && mkdir -p "$new"
   if [ -n "$BUILD" ]; then
-    step "Copying Tigermilk from $BUILD"
+    step "Copying TigerMilk from $BUILD"
     tar -C "$BUILD" --exclude=./node_modules --exclude=./data --exclude=./tigermilk.env --exclude=./factory.env --exclude=./.git --exclude=./web/dist --exclude=./test-results -cf - . | tar -C "$new" -xf -
   else
-    step "Downloading Tigermilk"
+    step "Downloading TigerMilk"
     tmp=$(mktemp)
-    fetch "https://github.com/$REPO/archive/${TIGERMILK_REF:-main}.tar.gz" >"$tmp" && tar -xzf "$tmp" -C "$new" --strip-components=1 || die "Could not download Tigermilk."
-    # GitHub writes the commit into the archive. Tigermilk compares it with main to notice a new version.
+    fetch "https://github.com/$REPO/archive/${TIGERMILK_REF:-main}.tar.gz" >"$tmp" && tar -xzf "$tmp" -C "$new" --strip-components=1 || die "Could not download TigerMilk."
+    # GitHub writes the commit into the archive. TigerMilk compares it with main to notice a new version.
     printf 'TIGERMILK_VERSION=%s\n' "$(gzip -dc "$tmp" 2>/dev/null | git get-tar-commit-id)" >"$new/version.env"
     rm -f "$tmp"
   fi
-  step "Building Tigermilk (a minute or two)"
+  step "Building TigerMilk (a minute or two)"
   log=$HOME_DIR/build.log
   (
     cd "$new" && PATH="$HOME_DIR/node/bin:$PATH" && export PATH &&
@@ -238,7 +238,7 @@ install_service() {
   export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
   if ! loginctl show-user "$(id -un)" -p Linger 2>/dev/null | grep -q yes; then
     loginctl enable-linger "$(id -un)" 2>/dev/null ||
-      die "Tigermilk must keep running after you log out. Ask an admin to run: sudo loginctl enable-linger $(id -un)"
+      die "TigerMilk must keep running after you log out. Ask an admin to run: sudo loginctl enable-linger $(id -un)"
   fi
   i=0
   while [ ! -S "$XDG_RUNTIME_DIR/bus" ] && [ $i -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
@@ -246,9 +246,9 @@ install_service() {
   unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
   mkdir -p "$unit"
   cat >"$unit/$NAME.service" <<UNIT
-# Written by Tigermilk's install.sh; changes here are lost on update. Put yours in $NAME.service.d/.
+# Written by TigerMilk's install.sh; changes here are lost on update. Put yours in $NAME.service.d/.
 [Unit]
-Description=Tigermilk
+Description=TigerMilk
 After=network-online.target
 
 [Service]
@@ -275,21 +275,21 @@ UNIT
 
 # The new version did not start: put the previous one back, so the page works again.
 go_back() {
-  [ -d "$HOME_DIR/app.old" ] || die "Tigermilk did not start."
+  [ -d "$HOME_DIR/app.old" ] || die "TigerMilk did not start."
   rm -rf "$HOME_DIR/app"
   mv "$HOME_DIR/app.old" "$HOME_DIR/app"
-  # Said before the restart: Tigermilk reads it when it is back (server/update).
+  # Said before the restart: TigerMilk reads it when it is back (server/update).
   printf '\033[31m✗ %s\033[0m\n' "The new version did not start, so the previous one is back." >&2
   systemctl --user restart "$NAME.service"
   exit 1
 }
 
 main_native() {
-  [ "$(id -u)" != 0 ] || die "Run --native as the user Tigermilk should run as, not root: its agents get that user's rights."
+  [ "$(id -u)" != 0 ] || die "Run --native as the user TigerMilk should run as, not root: its agents get that user's rights."
   for g in $(id -nG); do
     case $g in
       sudo | wheel | admin | docker | lxd | libvirt | adm)
-        die "$(id -un) is in the '$g' group, so Tigermilk's agents could take over this server. Make a user just for Tigermilk (as root: useradd -m -s /bin/bash tigermilk) and run this as that user, or install with Docker (without --native)." ;;
+        die "$(id -un) is in the '$g' group, so TigerMilk's agents could take over this server. Make a user just for TigerMilk (as root: useradd -m -s /bin/bash tigermilk) and run this as that user, or install with Docker (without --native)." ;;
     esac
   done
   for c in git curl tar sha256sum systemctl loginctl; do have "$c" || die "Install $c first."; done
@@ -313,7 +313,7 @@ main_native() {
   install_claude
   install_app
 
-  step "Starting Tigermilk"
+  step "Starting TigerMilk"
   install_service
   rm -rf "$HOME_DIR/app.old"
   [ ! -d "$HOME_DIR/app" ] || mv "$HOME_DIR/app" "$HOME_DIR/app.old"

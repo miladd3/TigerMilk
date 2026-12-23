@@ -1,6 +1,6 @@
 // Runs inside every HTML card. Adapted from T3 Code (packages/shared/src/htmlRender/bootstrap.js,
 // github.com/pingdotgg/t3code), MIT, Copyright (c) 2026 T3 Tools Inc. License: LICENSE-t3code in this folder.
-// The page can't reach Tigermilk (opaque origin), so it posts its height and clicked links to the page around it.
+// The page can't reach TigerMilk (opaque origin), so it posts its height and clicked links to the page around it.
 {
   const framed = window.parent !== window
   if (location.hash === '#card') document.documentElement.dataset.card = ''

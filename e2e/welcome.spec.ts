@@ -34,7 +34,7 @@ test('set up a fresh server from the browser', async ({ page }, info) => {
     await expect(page.getByText('✓ app')).toBeVisible()
     await shot('welcome-3')
     await expectNoSideScroll(page)
-    await page.getByRole('button', { name: 'Open Tigermilk' }).click()
+    await page.getByRole('button', { name: 'Open TigerMilk' }).click()
     await expect(page.getByLabel('Describe the task')).toBeVisible()
 
     await page.evaluate(() => localStorage.removeItem('tigermilk.session'))

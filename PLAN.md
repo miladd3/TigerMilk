@@ -1,4 +1,4 @@
-# Tigermilk build plan (M1–M3, single user)
+# TigerMilk build plan (M1–M3, single user)
 
 Source of truth: SPEC.md v0.2 and FRONTEND.md. This is the plan as it was built; the prototype, the board, the settings form and the `on_limit` modes were removed later.
 
@@ -38,7 +38,7 @@ Source of truth: SPEC.md v0.2 and FRONTEND.md. This is the plan as it was built;
 
 ### Packaging
 - `npm start` builds nothing at runtime; `npm run build && npm start` or one `npm run tigermilk` command.
-- One Docker image with git, the `claude` and `codex` CLIs, and a `/data` volume that also holds the CLIs' own login state (they log in inside the container; Tigermilk never touches the tokens).
+- One Docker image with git, the `claude` and `codex` CLIs, and a `/data` volume that also holds the CLIs' own login state (they log in inside the container; TigerMilk never touches the tokens).
 
 ## How I check my work
 - Unit tests: config parsing, classification, code intel, flow verification, limit parsing, queue ordering with a fake clock, task state machine.
@@ -56,7 +56,7 @@ Source of truth: SPEC.md v0.2 and FRONTEND.md. This is the plan as it was built;
 
 ## Decisions taken without asking (reversible)
 - `tigermilk.yaml` is read from the repo's working tree (then HEAD, then defaults). The editor writes the file; committing it is a separate, explicit button.
-- Merge: a human clicks Merge in Tigermilk (calls the GitHub merge API), or merges on GitHub and Tigermilk notices.
+- Merge: a human clicks Merge in TigerMilk (calls the GitHub merge API), or merges on GitHub and TigerMilk notices.
 - Auth: optional `TIGERMILK_PASSWORD` (HTTP basic), as in the prototype.
 
 ## Status (2026-12-05)

@@ -252,7 +252,7 @@ export async function status(dir: string): Promise<string> {
 export async function commitAll(dir: string, message: string): Promise<string | null> {
   if (!(await status(dir)).trim()) return null
   await git(dir, ['add', '-A'])
-  await git(dir, ['-c', 'user.name=Tigermilk', '-c', 'user.email=tigermilk@localhost', 'commit', '-q', '-F', '-'], { input: message })
+  await git(dir, ['-c', 'user.name=TigerMilk', '-c', 'user.email=tigermilk@localhost', 'commit', '-q', '-F', '-'], { input: message })
   return resolveSha(dir, 'HEAD')
 }
 
@@ -261,7 +261,7 @@ export async function commitAll(dir: string, message: string): Promise<string | 
 export async function commitPath(repo: string, path: string, message: string): Promise<boolean> {
   await git(repo, ['add', '--', path])
   if (!(await git(repo, ['diff', '--cached', '--name-only', '--', path])).trim()) return false
-  await git(repo, ['-c', 'user.name=Tigermilk', '-c', 'user.email=tigermilk@localhost', 'commit', '-q', '-m', message, '--', path])
+  await git(repo, ['-c', 'user.name=TigerMilk', '-c', 'user.email=tigermilk@localhost', 'commit', '-q', '-m', message, '--', path])
   return true
 }
 

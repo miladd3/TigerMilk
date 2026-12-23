@@ -1,4 +1,4 @@
-// Tigermilk notices a new version of itself and runs its installer.
+// TigerMilk notices a new version of itself and runs its installer.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -9,7 +9,7 @@ import { startFakeGitHub } from '../fakes/fake-github.ts'
 const stops: (() => Promise<void>)[] = []
 after(() => Promise.all(stops.map((stop) => stop())))
 
-// Tigermilk's repository on GitHub: the version that runs, then a branch merged on top of it.
+// TigerMilk's repository on GitHub: the version that runs, then a branch merged on top of it.
 const src = makeRepo({ 'install.sh': '# old installer\n' })
 const old = git(src, 'rev-parse', 'HEAD')
 git(src, 'checkout', '-q', '-b', 'work')
@@ -60,7 +60,7 @@ test('Docker shows the new version but cannot install it', async () => {
   assert.equal((await s.raw('POST', '/api/update')).status, 409)
 })
 
-test('the update runs the installer of the new version, outside Tigermilk and without its secrets', async () => {
+test('the update runs the installer of the new version, outside TigerMilk and without its secrets', async () => {
   const systemd = fakeSystemd('sleep 30')
   const s = await server({ PATH: systemd.PATH })
   await s.api('GET', '/api/update')

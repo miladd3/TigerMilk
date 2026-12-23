@@ -5,7 +5,7 @@ What exists: unit tests (config, limits, code intel, change blocks, session logs
 Missing:
 - Real codex: the codex adapter is only tested against the fake app-server. The real usage-limit error shape (usageLimitExceeded vs rateLimitExceeded, resetsAt units) is unconfirmed. Needs a logged-in codex and a scripted run.
 - Real plan limit: no test has hit a real claude limit. The fake emits `rate_limit_event` status "rejected" and the "usage limit reached|epoch" text; the real rejected shape was never observed.
-- Real GitHub: covered by the opt-in `scripts/smoke-real-github.ts` (passed 2026-12-05: outside-PR review, Tigermilk PR open + merge, merged/closed-on-GitHub poller, no token leak). Not in CI, and it leaves a private repo behind; not covered: forks, private-org SSO, protected branches with required checks, merge conflicts on GitHub.
+- Real GitHub: covered by the opt-in `scripts/smoke-real-github.ts` (passed 2026-12-05: outside-PR review, TigerMilk PR open + merge, merged/closed-on-GitHub poller, no token leak). Not in CI, and it leaves a private repo behind; not covered: forks, private-org SSO, protected branches with required checks, merge conflicts on GitHub.
 - Docker: container smoke was done by hand (auth, UI, review on a mounted repo, CLIs present). No automated test builds and runs the image, and no test logs the CLIs in inside the container.
 - Python and Rust repos end to end: code intel has unit tests for both, but no review e2e on a Python or Rust repo.
 - Large diffs (500+ lines, many files) and binary files in a review: no performance or rendering test. SPEC M1 "done when" (faster than GitHub on a 500-line PR) needs a human timing study.

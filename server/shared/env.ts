@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-// The names from before the app was called Tigermilk. Servers installed then still have them in their settings.
+// The names from before the app was called TigerMilk. Servers installed then still have them in their settings.
 for (const [k, v] of Object.entries(process.env)) if (k.startsWith('FACTORY_')) process.env[k.replace('FACTORY_', 'TIGERMILK_')] ??= v
 
 const dataDir = resolve(process.env.TIGERMILK_DATA_DIR ?? 'data')

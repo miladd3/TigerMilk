@@ -1,6 +1,6 @@
 # Prompts
 
-Every prompt Tigermilk uses is a file in this folder, and so are the texts it writes in commits and pull requests. To change one for your repo, copy it to `.tigermilk/prompts/` in that repo, keep the file name, and edit it. Delete your copy to go back to the default. Prompts you don't copy keep improving with Tigermilk updates.
+Every prompt TigerMilk uses is a file in this folder, and so are the texts it writes in commits and pull requests. To change one for your repo, copy it to `.tigermilk/prompts/` in that repo, keep the file name, and edit it. Delete your copy to go back to the default. Prompts you don't copy keep improving with TigerMilk updates.
 
 ```bash
 mkdir -p .tigermilk/prompts
@@ -9,13 +9,13 @@ curl -fsSL https://raw.githubusercontent.com/miladd3/tigermilk/main/server/promp
 
 Rules:
 
-- `{{name}}` is where Tigermilk puts something in. A line that holds only a name goes away when there is nothing to put there. The names in **bold** must stay in the file.
+- `{{name}}` is where TigerMilk puts something in. A line that holds only a name goes away when there is nothing to put there. The names in **bold** must stay in the file.
 - In a file with two parts, the part above the `---` line is the agent's role and the part below it is the message.
 - A file with a mistake is not used. Settings shows what is wrong, and no task starts until it is fixed.
-- Tigermilk reads the files in the repo's main checkout, committed or not. An agent that edits them in its task changes nothing about that task, and the review always marks them important.
+- TigerMilk reads the files in the repo's main checkout, committed or not. An agent that edits them in its task changes nothing about that task, and the review always marks them important.
 - A task keeps the prompts it started with. **Retry** on a failed task takes the current ones.
 - To add your own rules to every agent at once, you don't need a prompt: name the file in `tigermilk.yaml`, like `instructions: [CLAUDE.md]`. It is put after the role of each agent, helpers and Ask included. The explanations on the review page don't get it.
-- The answer format is fixed, because Tigermilk's code reads the answers. You can see it, with the exact text that was sent, under **Log** on each run of a task. The `claude` and `codex` programs add instructions of their own, which Tigermilk can't see.
+- The answer format is fixed, because TigerMilk's code reads the answers. You can see it, with the exact text that was sent, under **Log** on each run of a task. The `claude` and `codex` programs add instructions of their own, which TigerMilk can't see.
 
 ## The pipeline
 
@@ -55,7 +55,7 @@ Rules:
 | [`discussion-pr.md`](discussion-pr.md) | Drafting a pull request | **discussion**, files |
 | [`discussion-task.md`](discussion-task.md) | Drafting a task | **discussion**, files, base |
 
-## What Tigermilk writes itself
+## What TigerMilk writes itself
 
 | File | Used for | Names |
 | --- | --- | --- |

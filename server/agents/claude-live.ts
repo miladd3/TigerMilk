@@ -43,7 +43,7 @@ const IDLE_MS = 10 * 60_000
 const STOP_GRACE_MS = 5000
 
 const ASKED = 'The question is on their screen. End your reply now, without repeating it. Their answer is the next message.'
-const REFUSED = 'Tigermilk does not allow this here. Find another way, or tell them what you needed.'
+const REFUSED = 'TigerMilk does not allow this here. Find another way, or tell them what you needed.'
 
 function inbox() {
   const waiting: SDKUserMessage[] = []
@@ -79,7 +79,7 @@ function open(id: number, req: LiveRequest): Live {
     options: {
       cwd: req.cwd,
       pathToClaudeCodeExecutable: env.claudeBin,
-      // No Tigermilk secrets, and nothing that goes on by itself after the reply.
+      // No TigerMilk secrets, and nothing that goes on by itself after the reply.
       env: {
         ...safeEnv(), CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
         // No built-in helpers: they can write. The limit counts all tools that run side by side.

@@ -6,10 +6,10 @@ import { slug } from '../shared/text.ts'
 import { makeWorktree } from '../shared/worktree.ts'
 import { lockedPaths, isLocked } from './spec.ts'
 import { type TaskRow, runRow, patchTask, log } from './store.ts'
-import type { TigermilkConfig } from '../../shared/types.ts'
+import type { TigerMilkConfig } from '../../shared/types.ts'
 
 /** One worktree per task (SPEC §4), made when the first Build starts. */
-export async function ensureWorktree(t: TaskRow, repoPath: string, cfg: TigermilkConfig): Promise<string> {
+export async function ensureWorktree(t: TaskRow, repoPath: string, cfg: TigerMilkConfig): Promise<string> {
   if (t.worktree && existsSync(t.worktree)) return t.worktree
   const branch = t.branch ?? `${cfg.git.branch_prefix}${t.id}${slug(t.title)}`
   const dir = await makeWorktree(repoPath, `task-${t.id}`, branch, t.base)

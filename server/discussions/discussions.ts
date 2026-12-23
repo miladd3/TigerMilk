@@ -35,7 +35,7 @@ import { LimitError, isSessionGone } from '../agents/types.ts'
 import { splitHtml, pageTitle } from '../../shared/html.ts'
 import { writeQuestions } from '../../shared/questions.ts'
 import type {
-  Decision, Discussion, DiscussionChecks, DiscussionDetail, DiscussionMessage, DiscussionStatus, TigermilkConfig, HandoffDraft,
+  Decision, Discussion, DiscussionChecks, DiscussionDetail, DiscussionMessage, DiscussionStatus, TigerMilkConfig, HandoffDraft,
   Helper, ProviderName, Repo, Task, TaskState,
 } from '../../shared/types.ts'
 
@@ -92,7 +92,7 @@ export function list(): Discussion[] {
   return db.all<Row>('SELECT * FROM discussions WHERE task_id IS NULL ORDER BY updated_at DESC').map(toDiscussion)
 }
 
-function prProblem(repo: Repo, cfg: TigermilkConfig): string | undefined {
+function prProblem(repo: Repo, cfg: TigerMilkConfig): string | undefined {
   if (cfg.git.host !== 'github') return 'tigermilk.yaml says git.host is none, so there is nowhere to open a pull request.'
   if (!repo.github) return 'This repository is not on GitHub.'
   if (!env.github.token) return 'Connect GitHub first (Settings).'
@@ -200,7 +200,7 @@ function promptFor(id: number, hasSession: boolean, note?: Note): { prompt: stri
 }
 
 /** What was picked in the chat, else what tigermilk.yaml says. */
-function choiceFor(r: Row, cfg: TigermilkConfig): ReturnType<typeof choice> {
+function choiceFor(r: Row, cfg: TigerMilkConfig): ReturnType<typeof choice> {
   const set = choice(cfg, r.task_id ? 'spec' : 'discussion', r.agent)
   return { modelName: r.model ?? set.modelName, effort: r.effort ?? set.effort }
 }
@@ -227,7 +227,7 @@ async function ensureWorktree(id: number): Promise<string> {
   return dir
 }
 
-/** Helpers that were at work when a reply, or Tigermilk, ended. */
+/** Helpers that were at work when a reply, or TigerMilk, ended. */
 const stopHelpers = (id: number) =>
   db.run("UPDATE discussion_messages SET text = json_set(text, '$.state', 'stopped') WHERE discussion_id = ? AND role = 'helper' AND json_extract(text, '$.state') = 'running'", id)
 

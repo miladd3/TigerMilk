@@ -19,7 +19,7 @@ let latest: NewVersion | null = null
 let checkedAt = 0
 let updating = false
 
-/** Without a token: Tigermilk's repository is public, and the saved token may not cover it. */
+/** Without a token: TigerMilk's repository is public, and the saved token may not cover it. */
 async function github(path: string, accept = 'application/vnd.github+json') {
   const res = await fetch(`${env.github.api}/repos/${REPO}${path}`, { headers: { accept, 'user-agent': 'tigermilk' }, signal: AbortSignal.timeout(10_000) })
   if (!res.ok) throw new HttpError(502, `GitHub ${path}: ${res.status}`)
@@ -60,7 +60,7 @@ export async function state(): Promise<UpdateState> {
 }
 
 export async function start(): Promise<UpdateState> {
-  if (env.install !== 'native') throw new HttpError(409, 'Tigermilk can only update itself when it was installed with --native.')
+  if (env.install !== 'native') throw new HttpError(409, 'TigerMilk can only update itself when it was installed with --native.')
   if (!latest) throw new HttpError(409, 'There is no new version.')
   if (!updating) {
     updating = true
@@ -77,7 +77,7 @@ export async function start(): Promise<UpdateState> {
   return state()
 }
 
-/** In a systemd unit of its own, because install.sh restarts Tigermilk, and that kills Tigermilk's own children. */
+/** In a systemd unit of its own, because install.sh restarts TigerMilk, and that kills TigerMilk's own children. */
 function install(sha: string) {
   execFile('systemd-run', [
     '--user', '--unit=tigermilk-update', '--collect', '--wait', '--quiet',
@@ -87,7 +87,7 @@ function install(sha: string) {
     `--setenv=TIGERMILK_REF=${sha}`,
     'sh', SCRIPT, '--native',
   ], { env: safeEnv() }, (error, _, stderr) => {
-    // Only reached when the update failed: a good one has restarted Tigermilk by now.
+    // Only reached when the update failed: a good one has restarted TigerMilk by now.
     updating = false
     if (!lastError()) appendFileSync(LOG, `✗ ${stderr.trim() || error?.message.split('\n')[0] || 'The update stopped early.'}\n`)
   })

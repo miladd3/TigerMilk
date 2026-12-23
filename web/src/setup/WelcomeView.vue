@@ -35,7 +35,7 @@ onMounted(() => { if (!locked.value) void load() })
   <main class="welcome-view">
     <header class="welcome-view-header">
       <span class="welcome-view-logo" aria-hidden="true">T</span>
-      <h1 class="welcome-view-title">{{ locked ? 'Welcome to Tigermilk' : 'Set up Tigermilk' }}</h1>
+      <h1 class="welcome-view-title">{{ locked ? 'Welcome to TigerMilk' : 'Set up TigerMilk' }}</h1>
     </header>
 
     <form v-if="locked" class="welcome-view-form" @submit.prevent="claim">
@@ -51,7 +51,7 @@ onMounted(() => { if (!locked.value) void load() })
           Claude <span v-if="connections.claude" class="welcome-view-ok">✓ Connected</span>
         </h2>
         <ClaudeConnect v-if="!connections.claude" />
-        <p v-if="!connections.claude" class="welcome-view-lead">Tigermilk's agents work on your own Claude plan.</p>
+        <p v-if="!connections.claude" class="welcome-view-lead">TigerMilk's agents work on your own Claude plan.</p>
       </section>
 
       <section class="welcome-view-step" aria-labelledby="welcome-github">
@@ -72,7 +72,7 @@ onMounted(() => { if (!locked.value) void load() })
 
       <div class="welcome-view-actions">
         <BaseButton v-if="auth?.password" variant="ghost" @click="logout">Sign out</BaseButton>
-        <BaseButton variant="primary" class="welcome-view-next" :disabled="!repos.length" @click="router.push('/')">Open Tigermilk</BaseButton>
+        <BaseButton variant="primary" class="welcome-view-next" :disabled="!repos.length" @click="router.push('/')">Open TigerMilk</BaseButton>
       </div>
     </template>
 

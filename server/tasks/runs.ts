@@ -16,7 +16,7 @@ import { runVerify, runOwnStep } from './stage-checks.ts'
 import { specRequest, finishSpec } from './stage-spec.ts'
 import { type Outcome, type Setup, setupOf, afterCode, providerFor, needsNoAgent } from './stages.ts'
 import { type TaskRow, type RunRow, taskRow, runRow, lastSession, patchTask, setState, patchRun, log, addFeedback, peekFeedback, dropFeedback, stepName } from './store.ts'
-import type { TigermilkConfig, ProviderName, RunStage } from '../../shared/types.ts'
+import type { TigerMilkConfig, ProviderName, RunStage } from '../../shared/types.ts'
 
 // ---------------------------------------------------------------- start
 
@@ -133,7 +133,7 @@ async function follow(runId: number, o: Outcome) {
 }
 
 /** Start what comes after a finished stage; after the last one the human reviews. */
-export async function advance(id: number, cfg: TigermilkConfig, done: RunStage) {
+export async function advance(id: number, cfg: TigerMilkConfig, done: RunStage) {
   if (done === 'spec') return beginBuild(id)
   const order = afterCode(cfg)
   const next = done === 'implement' ? order[0] : order[order.indexOf(done) + 1]
@@ -148,7 +148,7 @@ export async function beginBuild(id: number) {
 }
 
 /** A check or a step found something to fix: the code goes back to the agent, up to max_retries times. */
-async function sendBack(id: number, cfg: TigermilkConfig, what: string, why: string) {
+async function sendBack(id: number, cfg: TigerMilkConfig, what: string, why: string) {
   const t = taskRow(id)
   const attempts = t.attempts + 1
   if (attempts > cfg.limits.max_retries) {
@@ -217,7 +217,7 @@ function scheduleResume(runId: number, at: number) {
   })
 }
 
-async function onError(runId: number, e: Error, cfg: TigermilkConfig) {
+async function onError(runId: number, e: Error, cfg: TigerMilkConfig) {
   const r = runRow(runId)
   const t = taskRow(r.task_id)
   log(runId, 'error', e.message)
@@ -251,6 +251,6 @@ export function recover() {
   // A crash between two stages leaves an AI stage with no run: make it visible and retryable.
   for (const t of db.all<TaskRow>("SELECT * FROM tasks WHERE state IN ('speccing', 'implementing', 'verifying')")) {
     const active = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM runs WHERE task_id = ? AND status IN ('queued', 'running', 'waiting_limit')", t.id)
-    if (!active?.n) setState(t.id, 'failed', { error: 'Tigermilk stopped between two stages. Retry continues from here.' })
+    if (!active?.n) setState(t.id, 'failed', { error: 'TigerMilk stopped between two stages. Retry continues from here.' })
   }
 }

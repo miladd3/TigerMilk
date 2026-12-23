@@ -9,7 +9,7 @@ const props = defineProps<{ kind: 'pr' | 'task'; fallbackTitle: string; draft: (
 const emit = defineEmits<{ submit: [draft: HandoffDraft]; cancel: [] }>()
 
 const TEXT = {
-  pr: { heading: 'Open a pull request', effect: 'It opens on GitHub now. Tigermilk runs the checks, and you review the code before you merge.', submit: 'Open PR' },
+  pr: { heading: 'Open a pull request', effect: 'It opens on GitHub now. TigerMilk runs the checks, and you review the code before you merge.', submit: 'Open PR' },
   task: { heading: 'Make a task', effect: 'It starts in the pipeline with a spec for you to approve. Code changed in this discussion is not carried over.', submit: 'Start task' },
 }
 const title = ref('')

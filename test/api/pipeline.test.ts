@@ -100,7 +100,7 @@ test('happy path with GitHub: spec gate → implement in worktree → verify →
   assert.equal(d.verify?.ai?.provider, 'codex', 'second opinion from the review agent')
   assert.ok(s2.calls().some((c) => c.provider === 'codex' && c.kind === 'review'))
 
-  // The review shows what was asked for, matched to the commit Tigermilk made.
+  // The review shows what was asked for, matched to the commit TigerMilk made.
   const rv = await waitFor(async () => {
     const x = await s2.api<Review>('GET', `/api/reviews/${d.reviewKey}`)
     return x.scopeStatus === 'done' && x

@@ -95,7 +95,7 @@ test('a tigermilk.yaml with problems blocks starting a task', async () => {
   assert.match(res.body.error, /verify.commands/)
 })
 
-test('agents and verify commands never see Tigermilk secrets', async () => {
+test('agents and verify commands never see TigerMilk secrets', async () => {
   const s = await server({ GITHUB_TOKEN: 'ghp_secret_value', TIGERMILK_PASSWORD: 'pw', TIGERMILK_ANTHROPIC_API_KEY: 'sk-secret' })
   const auth = { authorization: `Basic ${Buffer.from('x:pw').toString('base64')}` }
   const call = async (method: string, path: string, body?: unknown) => {

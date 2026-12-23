@@ -126,7 +126,7 @@ function continues(i: number): boolean {
         <span class="task-thread-who">{{ continues(i) ? '' : who(it.run) }}</span>
         <div v-if="it.event.kind === 'locked'" class="task-thread-locked" role="status">
           <p class="task-thread-text">
-            The agent changed {{ it.event.text.split('\n').length === 1 ? 'a path' : 'paths' }} you locked. Tigermilk put
+            The agent changed {{ it.event.text.split('\n').length === 1 ? 'a path' : 'paths' }} you locked. TigerMilk put
             {{ it.event.text.split('\n').length === 1 ? 'it' : 'them' }} back and told the agent.
           </p>
           <ul class="task-thread-locked-list">

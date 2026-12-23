@@ -36,7 +36,7 @@ test('a repo replaces a prompt; mistakes are reported and the default stays', ()
   assert.deepEqual(read(repo), { set: none, problems: [] })
   writeFiles(repo, {
     '.tigermilk/prompts/why.md': 'Why {{file}}? {{diff}}\r\n',
-    '.tigermilk/prompts/labels.md': 'A prompt Tigermilk no longer has: {{symbols}}',
+    '.tigermilk/prompts/labels.md': 'A prompt TigerMilk no longer has: {{symbols}}',
     '.tigermilk/prompts/ai-review.md': '{{spec}} {{dif}}',
     '.tigermilk/prompts/speck.md': 'x',
     '.tigermilk/prompts/README.md': 'ours',

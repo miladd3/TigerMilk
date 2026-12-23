@@ -9,7 +9,7 @@ mkdir -p "$DEMO"
 cd "$DEMO"
 git init -q -b main
 git config user.email demo@tigermilk.local
-git config user.name "Tigermilk Demo"
+git config user.name "TigerMilk Demo"
 
 mkdir -p src/billing src/checkout src/types src/api src/auth src/billing/__tests__
 

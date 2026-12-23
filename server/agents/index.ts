@@ -6,7 +6,7 @@ import { env } from '../shared/env.ts'
 import { choice } from './model.ts'
 import { schedule } from './queue.ts'
 import type { AgentRequest, AgentResult, Provider } from './types.ts'
-import type { AgentModels, TigermilkConfig, ProviderName } from '../../shared/types.ts'
+import type { AgentModels, TigerMilkConfig, ProviderName } from '../../shared/types.ts'
 
 export const providers: Record<ProviderName, Provider> = {
   claude: createClaude(usage.report),
@@ -31,7 +31,7 @@ function listModels(p: ProviderName) {
 }
 
 /** The models of every agent that is signed in, for a discussion; the one tigermilk.yaml names comes first. */
-export async function models(cfg: TigermilkConfig): Promise<AgentModels[]> {
+export async function models(cfg: TigerMilkConfig): Promise<AgentModels[]> {
   const agents = await Promise.all((Object.keys(providers) as ProviderName[]).map(async (agent) => {
     if (!(await providers[agent].available())) return []
     const listed = await listModels(agent).catch((e: Error) => (console.warn(`[agents] ${agent}: ${e.message}`), []))

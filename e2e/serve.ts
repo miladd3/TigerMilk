@@ -1,4 +1,4 @@
-// Starts Tigermilk for Playwright: throwaway data dir and repos, fake claude/codex CLIs, fake GitHub.
+// Starts TigerMilk for Playwright: throwaway data dir and repos, fake claude/codex CLIs, fake GitHub.
 // Writes the fixture paths to e2e/.fixture.json for the tests.
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -48,7 +48,7 @@ for (const project of ['desktop', 'mobile']) {
   git(chat, 'push', '-q', 'origin', 'main')
   fixture[project] = { shop, pipe, slug: `me/pipe-${project}`, talk: { pipe: talk, slug: `me/talk-${project}` }, chat: { pipe: chat, slug: `me/chat-${project}` } }
 }
-// Tigermilk's own repository, with one version newer than the one that runs here.
+// TigerMilk's own repository, with one version newer than the one that runs here.
 const own = makeRepo({ 'install.sh': 'echo hi\n' }, join(dataDir, 'own'))
 const version = git(own, 'rev-parse', 'HEAD')
 git(own, 'commit', '-q', '--allow-empty', '-m', 'Review: say why each change was made')

@@ -97,7 +97,7 @@ test('steps and skip: defaults and mistakes', () => {
   assert.match(parseConfig('skip: [merge]').problems[0], /skip\[0\]/)
 })
 
-test('no rule can make the files that steer Tigermilk boring', () => {
+test('no rule can make the files that steer TigerMilk boring', () => {
   const { config } = parseConfig('importance:\n  - { path: "**", class: boring }\n')
   for (const p of ['tigermilk.yaml', '.tigermilk/prompts/spec.md']) assert.equal(classify(p, config).class, 'important')
   assert.equal(classify('docs/tigermilk.yaml', config).class, 'boring')

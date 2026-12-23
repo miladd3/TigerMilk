@@ -1,5 +1,5 @@
 // What the human asked the agents that wrote a change, and which ask wrote which lines. No AI here.
-// A task: its text and the messages on it, matched to the commits Tigermilk made after each run.
+// A task: its text and the messages on it, matched to the commits TigerMilk made after each run.
 // Anything else: the agents' own session logs on this machine (server/review/sessions).
 import * as db from '../shared/db.ts'
 import * as git from '../shared/git.ts'
@@ -21,7 +21,7 @@ export async function findAsked(r: { repo: string; baseSha: string; headSha: str
     const since = (await git.commitTime(r.repo, r.baseSha)) - 24 * 3600_000
     const sessions = await readSessions({
       repo: r.repo, since, names: r.files.map((f) => f.path), check: repoCheck(r.repo, r.headSha),
-      // What Tigermilk sent the agent of a task is not what the human typed.
+      // What TigerMilk sent the agent of a task is not what the human typed.
       skip: (cwd) => cwd.startsWith(join(env.worktreeDir, 'task-')),
     })
     return attribute(sessions.map(discussionWords), r.repo, r.files)
@@ -61,7 +61,7 @@ async function taskSessions(taskId: number, repo: string): Promise<Session[]> {
   return [s]
 }
 
-/** The log of a discussion has what Tigermilk sent, with its own notes around it: show what the human typed. */
+/** The log of a discussion has what TigerMilk sent, with its own notes around it: show what the human typed. */
 function discussionWords(s: Session): Session {
   const d = db.get<{ id: number }>('SELECT id FROM discussions WHERE session_id = ?', s.id)
   if (!d) return s

@@ -1,4 +1,4 @@
-# Tigermilk guide
+# TigerMilk guide
 
 Everything beyond the [README](../README.md): all features, servers, configuration, tests and the code layout.
 
@@ -17,7 +17,7 @@ On top of the pipeline, a task is a conversation (the home page is a prompt box,
 - **Type on a task at any time.** What a message does depends on the state: while an agent works it is stopped, given the message, and resumed in the same session; at the spec gate it asks for a new draft; when blocked it answers; at review or merge it sends the code back; on a failed task it retries with it.
 - **Read the spec as a page**: the agent writes HTML with diagrams (or Markdown, `spec.format` in `tigermilk.yaml`). Ask about it in a chat, say what to change to get a new draft, or go back to an earlier one.
 - **Edit the spec at its gate**: goal, criteria, and each touch-map path as Important, Boring or Don't touch. A class you pick wins in the review. Locked paths (files or globs) are listed in the agent's prompt, and any change to them is reverted after the run, logged, and sent back to the agent. Unlock from the task page.
-- **Preview**: with `preview.command` in `tigermilk.yaml`, Tigermilk runs the task's branch (and, to compare, the base branch) on a free `$PORT` and shows it in the page.
+- **Preview**: with `preview.command` in `tigermilk.yaml`, TigerMilk runs the task's branch (and, to compare, the base branch) on a free `$PORT` and shows it in the page.
 - **Fix this** in the review: click a line number, or "Fix this…" on the card of a change, to save a change request. Open fixes go to the agent with Request changes and block Approve until then.
 - **Discussions**: talk freely to `claude` or `codex` about a repository, see HTML pages it draws as cards in the chat, and turn the talk into a pull request or a pipeline task (SPEC §6.5).
 - **What next?** on a merged task starts a follow-up task from what you type and the AI review's leftover notes.
@@ -36,10 +36,10 @@ npm run tigermilk          # builds the UI and serves http://127.0.0.1:4317
 Then on the home page, add a repository path (a local clone). For a quick look without your own repo:
 
 ```bash
-npm run demo             # creates data/demo/shop with branch tigermilk/retry-charges
+npm run demo             # serves an example review on http://127.0.0.1:4318 and prints its link
 ```
 
-and open **Review**, repository `data/demo/shop` (absolute path), branch `tigermilk/retry-charges`.
+The demo needs no agent and no account: its explanations and answers were written in advance (`scripts/demo-agent.ts`). It keeps everything in `data/demo` and starts fresh each time. To have your own agent review the same change, run `bash scripts/make-demo.sh`, start TigerMilk, and open **Review** with the repository `data/demo/shop` (absolute path) and the branch `tigermilk/retry-charges`.
 
 Development with hot reload: `npm run dev` (API on :4317, UI on :5173).
 
@@ -49,7 +49,7 @@ On a Linux server (Intel/AMD or ARM), either way:
 
 | | Docker (default) | Native |
 | --- | --- | --- |
-| Run as | root or a sudo user | a user made for Tigermilk, without sudo or docker |
+| Run as | root or a sudo user | a user made for TigerMilk, without sudo or docker |
 | Command | `curl -fsSL https://raw.githubusercontent.com/miladd3/tigermilk/main/install.sh \| sh` | `curl -fsSL https://raw.githubusercontent.com/miladd3/tigermilk/main/install.sh \| sh -s -- --native` |
 | Agents are kept from the server by | the container | the user's own rights |
 | Tools agents can use | Node, Python, a C compiler (in the image) | whatever the server has |
@@ -58,9 +58,9 @@ On a Linux server (Intel/AMD or ARM), either way:
 
 Both print the address and a setup code. Open the address, enter the code, choose a password, then sign in to Claude, connect GitHub and pick a repository.
 
-**Updating**: when `main` has something newer, an **Update** button appears at the top of every page, with the list of changes. On a native install it updates Tigermilk: it builds the new version while the old one keeps working, restarts, and goes back to the old one if the new one does not start. Running tasks continue by themselves after the restart; an answer in a discussion that was cut off waits for **Continue**. In Docker the button only shows the command to run on the server. Running the install command from the table again also updates, both ways. Data and settings are kept.
+**Updating**: when `main` has something newer, an **Update** button appears at the top of every page, with the list of changes. On a native install it updates TigerMilk: it builds the new version while the old one keeps working, restarts, and goes back to the old one if the new one does not start. Running tasks continue by themselves after the restart; an answer in a discussion that was cut off waits for **Continue**. In Docker the button only shows the command to run on the server. Running the install command from the table again also updates, both ways. Data and settings are kept.
 
-Docker installs Docker if needed and offers Tailscale for private HTTPS access. Native installs Node.js and the `claude` CLI into the user's home and runs Tigermilk as a systemd user service (`systemctl --user status tigermilk`, `journalctl --user -u tigermilk -f`); it needs `git` and `curl`, and refuses to run as root or as a user in the `sudo`, `docker` or similar groups, because agents get that user's rights. Its settings are in `~/.config/tigermilk/env` ([the server](#the-server)).
+Docker installs Docker if needed and offers Tailscale for private HTTPS access. Native installs Node.js and the `claude` CLI into the user's home and runs TigerMilk as a systemd user service (`systemctl --user status tigermilk`, `journalctl --user -u tigermilk -f`); it needs `git` and `curl`, and refuses to run as root or as a user in the `sudo`, `docker` or similar groups, because agents get that user's rights. Its settings are in `~/.config/tigermilk/env` ([the server](#the-server)).
 
 To build from a checkout instead of downloading the image: `sh install.sh --build .`
 
@@ -71,30 +71,30 @@ To build from a checkout instead of downloading the image: `sh install.sh --buil
 - **More tools for your projects**: the image has Node, Python and a C compiler. For others, build an image `FROM tigermilk:local` and install with `TIGERMILK_IMAGE=your-image sh install.sh`.
 - **Your own compose changes** go in `/opt/tigermilk/compose.override.yaml`.
 - **Previews** don't work in Docker yet: their ports are not published.
-- **Agents run as the same user as Tigermilk** (in the container, or the native user), so treat what it can read (including the saved GitHub token) as readable by agents. Give the token only the repositories Tigermilk works on.
+- **Agents run as the same user as TigerMilk** (in the container, or the native user), so treat what it can read (including the saved GitHub token) as readable by agents. Give the token only the repositories TigerMilk works on.
 
 ## Configuration
 
-Everything is a file. Without any of them, Tigermilk uses its defaults.
+Everything is a file. Without any of them, TigerMilk uses its defaults.
 
 | To change | Edit | Counts from |
 | --- | --- | --- |
-| How Tigermilk works on a repository: agents, models, effort, your instructions, tools, helpers, limits, gates, checks, own steps, merging | `tigermilk.yaml` in that repository | the next task or message |
+| How TigerMilk works on a repository: agents, models, effort, your instructions, tools, helpers, limits, gates, checks, own steps, merging | `tigermilk.yaml` in that repository | the next task or message |
 | The words agents get, and the texts of commits and pull requests | `.tigermilk/prompts/` in that repository | the next task or message |
 | The server: how much runs at once, waiting times, notifications, default models | the server's settings file | a restart |
 
-Agents can propose changes to the files in a repository like any other change, and the review always marks those important. Tigermilk reads the repository's main checkout, so a proposal does nothing until you merge it.
+Agents can propose changes to the files in a repository like any other change, and the review always marks those important. TigerMilk reads the repository's main checkout, so a proposal does nothing until you merge it.
 
 These stay fixed on purpose:
 
 - **Merging needs you.** No file can turn that off.
-- **Agents that only read can't be given tools that write**, and agents never get Tigermilk's secrets.
+- **Agents that only read can't be given tools that write**, and agents never get TigerMilk's secrets.
 - **Password, address and GitHub token** are only in the server's settings, never in a repository.
-- **The answer formats**, because Tigermilk's code reads the answers, and **the look of the app**.
+- **The answer formats**, because TigerMilk's code reads the answers, and **the look of the app**.
 
 ### A repository
 
-`tigermilk.yaml` is also editable on the Settings page, which shows every option with its default. A name Tigermilk doesn't know, like a typing mistake, is reported there, and no task starts until it is fixed. See SPEC §7. Note the importance list form: `- default: boring` and `- ai_flags: true` are list items (the SPEC example puts `ai_flags` after the list, which is not valid YAML).
+`tigermilk.yaml` is also editable on the Settings page, which shows every option with its default. A name TigerMilk doesn't know, like a typing mistake, is reported there, and no task starts until it is fixed. See SPEC §7. Note the importance list form: `- default: boring` and `- ai_flags: true` are list items (the SPEC example puts `ai_flags` after the list, which is not valid YAML).
 
 Preview, to try a task's branch in the browser:
 
@@ -104,7 +104,7 @@ preview:
   path: /                                # page to open
 ```
 
-The command runs with Tigermilk's secrets removed, in its own process group (stopped with the task, on merge, and when Tigermilk exits). `timeout: 2m` is how long it may take to start listening.
+The command runs with TigerMilk's secrets removed, in its own process group (stopped with the task, on merge, and when TigerMilk exits). `timeout: 2m` is how long it may take to start listening.
 
 The prompts are explained in [`server/prompts`](../server/prompts/README.md).
 
@@ -141,9 +141,9 @@ Updates keep the file. In Docker, leave `PORT`, `HOST` and `TIGERMILK_DATA_DIR` 
 | `TIGERMILK_PREVIEW_TIMEOUT_MS` | 120000 | The same for `preview.timeout` |
 | `TIGERMILK_RETRY_BASE_MS` | 30000 | Wait before the first retry of a failed run; it doubles each time |
 | `TIGERMILK_LIMIT_BACKOFF_MS` | 900000 | Wait at a plan limit that doesn't say when it ends; it doubles each time |
-| `TIGERMILK_PR_POLL_MS` | 120000 | How often Tigermilk checks whether PRs were merged or closed on GitHub |
+| `TIGERMILK_PR_POLL_MS` | 120000 | How often TigerMilk checks whether PRs were merged or closed on GitHub |
 
-Agents and verify commands run with Tigermilk's secrets removed from their environment (`GITHUB_TOKEN`, `TIGERMILK_*`, API keys).
+Agents and verify commands run with TigerMilk's secrets removed from their environment (`GITHUB_TOKEN`, `TIGERMILK_*`, API keys).
 
 ## Configure the pipeline
 
@@ -166,7 +166,7 @@ No test touches real GitHub or spends your plan, except the opt-in smoke test: `
 
 ## Testing against real GitHub
 
-With `gh` logged in (scope `repo`): `node scripts/smoke-real-github.ts`. It creates one private throwaway repository on your account and checks, with the real `claude` CLI and real GitHub: reviewing an outside PR (M1), a task through to a PR that Tigermilk opens and merges (M3), a PR merged on GitHub being noticed, a PR closed on GitHub failing its task, and that the token never lands in the database or logs. The token comes from `gh auth token` into the server's environment only. The script prints the command to delete the repository afterwards.
+With `gh` logged in (scope `repo`): `node scripts/smoke-real-github.ts`. It creates one private throwaway repository on your account and checks, with the real `claude` CLI and real GitHub: reviewing an outside PR (M1), a task through to a PR that TigerMilk opens and merges (M3), a PR merged on GitHub being noticed, a PR closed on GitHub failing its task, and that the token never lands in the database or logs. The token comes from `gh auth token` into the server's environment only. The script prints the command to delete the repository afterwards.
 
 Doing the same by hand:
 
@@ -190,7 +190,7 @@ git: { host: github, branch_prefix: tigermilk/ }
 EOF
 git add -A && git commit -m init && git push -u origin main
 
-# 2. start Tigermilk with the token
+# 2. start TigerMilk with the token
 cd /path/to/tigermilk && GITHUB_TOKEN=github_pat_... npm run tigermilk
 
 # 3. in the UI: add the repo path, create a task ("add a subtract function"), approve the spec,
@@ -209,7 +209,7 @@ cd /path/to/tigermilk && GITHUB_TOKEN=github_pat_... npm run tigermilk
 | `discussions/` | Chat with an agent, hand-off to a pull request or a task |
 | `repos/` | The list of repositories and `tigermilk.yaml` |
 | `setup/` | Login, connecting GitHub and Claude |
-| `update/` | Noticing a new version of Tigermilk, and installing it |
+| `update/` | Noticing a new version of TigerMilk, and installing it |
 | `shared/` | What more than one feature uses |
 
 Only in `server/`: `app.ts` lists every API route, `agents/` runs the `claude` and `codex` CLIs and their queue, and `prompts/` holds every prompt and the texts of commits and pull requests.

@@ -1,4 +1,4 @@
-# Tigermilk — Spec
+# TigerMilk — Spec
 
 > A self-hosted software factory. AI writes the boring code. Humans see and review the important code, and actually understand it.
 
@@ -197,15 +197,15 @@ This is what makes the product different. Research found no product that explain
 **The card of a change.** A change is one unbroken run of added or removed lines. Point at it, tap it, or use the mark beside it:
 
 - a title and a short reason: the purpose, not what the code does line by line
-- the line of code that shows it. Tigermilk looks for that line in the change; if it isn't there, or the AI wasn't sure, the note says **Likely**
+- the line of code that shows it. TigerMilk looks for that line in the change; if it isn't there, or the AI wasn't sure, the note says **Likely**
 - **Ask about this change** and **Fix this…**
 
 Notes are written for the important files. Any other file has a button to explain it. Obvious changes (imports, formatting) get no card.
 
 **What you asked.** The review lists what the human asked and which changes each ask wrote. No AI is used to match them:
 
-- A task: its text and what you typed since, matched to the commits Tigermilk made after each run.
-- Anything else: the session logs of Claude Code, Codex and Copilot on the machine Tigermilk runs on, matched line by line. A discussion counts with your messages.
+- A task: its text and what you typed since, matched to the commits TigerMilk made after each run.
+- Anything else: the session logs of Claude Code, Codex and Copilot on the machine TigerMilk runs on, matched line by line. A discussion counts with your messages.
 
 Then one AI call checks each file against the asks (and the task's spec). Files that do something nobody asked for, or that no agent wrote, are marked **not asked** and listed first.
 
@@ -235,8 +235,8 @@ A place to talk to an agent (`claude` or `codex`) about a repository without sta
 - You pick the model and the effort, also between replies. The list, with exact versions, comes from the agent's own CLI.
 - Each finished reply says how long it took and its tokens. Under the message box: how full the context is, the tokens, and the CLI's cost estimate. A number the CLI doesn't report is left out. Stopped replies are not counted.
 - You can paste or attach images. They are saved in the worktree, in a folder git ignores, and the agent gets their paths.
-- **HTML card**: a reply can hold a whole HTML page. It shows as a card in the chat, with Full screen and New tab. The page is sealed: it runs its own scripts, but has its own origin (CSP `sandbox`), so it can't read Tigermilk's storage or call its API.
-- **Open PR**: the agent drafts title and description, you edit them, and Tigermilk commits, pushes and opens it. Then the verify commands run and the review (§6) opens. Merge in Tigermilk needs passed checks and your approval. Request changes goes to the discussion's agent.
+- **HTML card**: a reply can hold a whole HTML page. It shows as a card in the chat, with Full screen and New tab. The page is sealed: it runs its own scripts, but has its own origin (CSP `sandbox`), so it can't read TigerMilk's storage or call its API.
+- **Open PR**: the agent drafts title and description, you edit them, and TigerMilk commits, pushes and opens it. Then the verify commands run and the review (§6) opens. Merge in TigerMilk needs passed checks and your approval. Request changes goes to the discussion's agent.
 - **Make a task**: press the button or ask for it in the chat. The agent drafts it from the talk, you edit it, and when you press Start task it starts in the pipeline (§5) with its own branch. Code changed in the discussion is not carried over.
 
 ---
@@ -556,4 +556,4 @@ Only after the single-user product works. Accounts and roles, who-approved histo
 | Notes go stale after new commits                  | Cache key = file + hash of its changes; redone on change |
 | Language server setup in Docker (3 languages)     | Ship LSPs in the image; fall back to tree-sitter only   |
 | T3 Code may grow into this space                  | Stay focused on the comprehension UI; that's the moat   |
-| Product name                                      | Tigermilk (was Factory until 2026-12-23)                |
+| Product name                                      | TigerMilk (was Factory until 2026-12-23)                |
