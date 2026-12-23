@@ -12,7 +12,9 @@ This build covers milestones M1–M3:
 - **M2 agents**: `claude` (stream-json) and `codex` (`app-server`) runners, one git worktree per task, a queue where Ask and explanations you ask for always go first, background runs that stop at `reserve_for_review`, and pause/resume of the same agent session at the plan limit (SPEC §8.2).
 - **M3 pipeline**: spec with touch map, the three gates (spec, code review, merge), verify commands plus an AI second-opinion review, PR creation, merge, and a `tigermilk.yaml` editor.
 
-On top of the pipeline, a task is a conversation (the home page is a prompt box, with every task below it):
+The home page is one box. It starts a discussion, unless you switch it to **Build**, which starts a task or adds it to the backlog (tasks take no images or model pick). Right under it, **Needs you** lists the tasks and discussions that wait for you, in all repositories; then come your recent discussions and one line that counts the tasks being built and in the backlog, linking to the Board. **Show all** opens `/discussions`, the full list, when the home page can't hold it.
+
+On top of the pipeline, a task is a conversation:
 
 - **Type on a task at any time.** What a message does depends on the state: while an agent works it is stopped, given the message, and resumed in the same session; at the spec gate it asks for a new draft; when blocked it answers; at review or merge it sends the code back; on a failed task it retries with it.
 - **Read the spec as a page**: the agent writes HTML with diagrams (or Markdown, `spec.format` in `tigermilk.yaml`). Ask about it in a chat, say what to change to get a new draft, or go back to an earlier one.

@@ -4,12 +4,12 @@ import { addRepoAndPick, expectNoSideScroll, expectTapTargets, fixture, isMobile
 
 test('talk, see a page, open a pull request, merge', async ({ page, context }, info) => {
   await addRepoAndPick(page, fixture(info).chat)
-  await page.getByRole('link', { name: 'Discussions' }).click()
+  await expect(page.getByRole('link', { name: 'Discussions' })).toHaveCount(0)
   await expectNoSideScroll(page)
   if (isMobile(info)) await expectTapTargets(page)
   await page.getByLabel('Repository').selectOption({ label: `chat-${info.project.name}` })
   await page.getByLabel('Start a discussion').fill('Show the waits as a page')
-  await page.getByRole('button', { name: 'Start', exact: true }).click()
+  await page.getByRole('button', { name: 'Send' }).click()
   await expect(page).toHaveURL(/\/discussions\/\d+$/)
 
   // The page is in the chat, sealed off, and as tall as its content.
@@ -62,7 +62,7 @@ test('talk, see a page, open a pull request, merge', async ({ page, context }, i
 
 test('a website is zoomed out in its card, and works like in a browser', async ({ page }, info) => {
   await addRepoAndPick(page, fixture(info).chat)
-  await page.getByRole('link', { name: 'Discussions' }).click()
+  await page.goto('/discussions')
   await page.getByLabel('Repository').selectOption({ label: `chat-${info.project.name}` })
   await page.getByLabel('Start a discussion').fill('Make a website')
   await page.getByRole('button', { name: 'Start', exact: true }).click()
@@ -92,7 +92,7 @@ test('a website is zoomed out in its card, and works like in a browser', async (
 
 test('helpers show what they do', async ({ page }, info) => {
   await addRepoAndPick(page, fixture(info).chat)
-  await page.getByRole('link', { name: 'Discussions' }).click()
+  await page.goto('/discussions')
   await page.getByLabel('Repository').selectOption({ label: `chat-${info.project.name}` })
   await page.getByLabel('Start a discussion').fill('Use helpers to look into retries [fake:slow]')
   await page.getByRole('button', { name: 'Start', exact: true }).click()
@@ -111,7 +111,7 @@ test('helpers show what they do', async ({ page }, info) => {
 
 test('Codex asks with buttons', async ({ page }, info) => {
   await addRepoAndPick(page, fixture(info).chat)
-  await page.getByRole('link', { name: 'Discussions' }).click()
+  await page.goto('/discussions')
   await page.getByLabel('Repository').selectOption({ label: `chat-${info.project.name}` })
   await page.getByLabel('Model', { exact: true }).selectOption('codex gpt-x')
   await page.getByLabel('Start a discussion').fill('Ask me two things')
@@ -195,7 +195,6 @@ test('stop, redirect, make a task, delete', async ({ page }, info) => {
   // The next discussion starts with the last pick, also after a visit to another page.
   await page.getByLabel('Model', { exact: true }).selectOption({ label: 'Haiku 4.5' })
   await page.getByRole('link', { name: 'Home', exact: true }).last().click()
-  await page.getByRole('link', { name: 'Discussions' }).click()
   await expect(page.getByLabel('Model', { exact: true })).toHaveValue('claude haiku')
   await page.getByLabel('Model', { exact: true }).selectOption({ label: 'Opus 5.5' })
   await page.getByLabel('Effort').selectOption('high')
@@ -203,4 +202,48 @@ test('stop, redirect, make a task, delete', async ({ page }, info) => {
   await expect(page.getByLabel('Model', { exact: true })).toHaveValue('claude opus')
   await expect(page.getByLabel('Effort')).toHaveValue('high')
   await expect(page.getByText('Look around [fake:slow]')).toHaveCount(0)
+})
+
+test('Home: Build keeps the text, Needs you and Show all', async ({ page }, info) => {
+  await addRepoAndPick(page, fixture(info).chat)
+  const repo = (await page.request.get('/api/repos').then((r) => r.json())).find((r: any) => r.path === fixture(info).chat.pipe)
+  const box = page.getByRole('textbox')
+  await box.fill('half a thought')
+  await page.getByLabel('Attach images').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') })
+  await page.getByRole('button', { name: 'Build', exact: true }).click()
+  await expect(box).toHaveValue('half a thought')
+  await expect(page.getByLabel('Model', { exact: true })).toHaveCount(0)
+  await expect(page.getByLabel('Attach images')).toHaveCount(0)
+  await expect(page.getByText("Tasks can't take images.")).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Add to backlog' })).toBeDisabled()
+  await expectNoSideScroll(page)
+  if (isMobile(info)) await expectTapTargets(page)
+  await page.getByRole('button', { name: 'Discuss', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Remove image 1' })).toBeVisible()
+  await page.getByRole('button', { name: 'Remove image 1' }).click()
+
+  await page.getByRole('button', { name: 'Build', exact: true }).click()
+  await box.fill(`Later ${info.project.name}`)
+  await page.getByRole('button', { name: 'Add to backlog' }).click()
+  await expect(box).toHaveValue('')
+  await expect(page).toHaveURL(/\/$/)
+  await expect(page.getByRole('link', { name: /in backlog/ })).toHaveAttribute('href', '/board')
+
+  // A question waits under the box, once; answering takes it out without a reload.
+  const start = (text: string) => page.request.post('/api/discussions', { data: { repoId: repo.id, text } }).then((r) => r.json())
+  const asked = await start(`Ask me first ${info.project.name}`)
+  const needs = page.getByRole('region', { name: /Needs you/ })
+  const row = page.getByRole('link', { name: new RegExp(`Ask me first ${info.project.name}`) })
+  await expect(needs.getByRole('link', { name: new RegExp(`Ask me first ${info.project.name}.*Answer`) })).toBeVisible()
+  await expect(row).toHaveCount(1)
+  await page.request.post(`/api/discussions/${asked.id}/messages`, { data: { text: 'Short' } })
+  await expect(needs.getByRole('link', { name: new RegExp(`Ask me first ${info.project.name}`) })).toHaveCount(0)
+
+  for (let i = 0; i < 9; i++) await start(`Hello ${i}`)
+  await expect(page.getByRole('region', { name: 'Recent discussions' }).getByRole('link')).toHaveCount(8)
+  await expectNoSideScroll(page)
+  await page.getByRole('link', { name: 'Show all' }).click()
+  await expect(page).toHaveURL(/\/discussions$/)
+  await expect(page.getByRole('button', { name: 'Build', exact: true })).toHaveCount(0)
 })

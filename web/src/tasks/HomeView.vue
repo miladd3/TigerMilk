@@ -3,61 +3,66 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AppBar from '@/shared/AppBar.vue'
 import BaseButton from '@/shared/BaseButton.vue'
+import MessageBox from '@/shared/MessageBox.vue'
+import QuietSelect from '@/shared/QuietSelect.vue'
 import RepoPicker from '@/repos/RepoPicker.vue'
+import DiscussionRow from '@/discussions/DiscussionRow.vue'
+import ModelPicker from '@/discussions/ModelPicker.vue'
 import TaskRow from './TaskRow.vue'
 import { useRepos } from '@/repos/useRepos'
+import { useDiscussions } from '@/discussions/useDiscussions'
+import { useStartDiscussion } from '@/discussions/useStartDiscussion'
 import { useTasks } from './useTasks'
 import { NEEDS_YOU, WORKING, splitPrompt } from '@/shared/format'
+import type { Discussion } from '@shared/types'
 
-// Home: say what to build, and see what waits for you (SPEC §2: the human steps in only where it matters).
+// Home: talk first, and see what waits for you (SPEC §2: the human steps in only where it matters).
 const router = useRouter()
 const { repos, current, load: loadRepos, select } = useRepos()
-const { tasks, error: loadError, create } = useTasks()
+const { tasks, error: tasksError, create } = useTasks()
+const { discussions, error: discussionsError, create: createDiscussion } = useDiscussions()
+const { models, pick, busy, error, run, start: startDiscussion } = useStartDiscussion(() => current.value?.id, createDiscussion)
 
-const repoName = (id: number) => repos.value.find((r) => r.id === id)?.name
-const needsYou = computed(() => tasks.value.filter((t) => NEEDS_YOU.includes(t.state)))
-const working = computed(() => tasks.value.filter((t) => WORKING.includes(t.state)))
-const backlog = computed(() => tasks.value.filter((t) => t.state === 'backlog'))
-const done = computed(() => tasks.value.filter((t) => t.state === 'done'))
-const DONE_SHOWN = 5
-const allDone = ref(false)
-const doneShown = computed(() => (allDone.value ? done.value : done.value.slice(0, DONE_SHOWN)))
-/** Recent prompts in this repo, to start from again. */
-const recent = computed(() => tasks.value.filter((t) => t.repoId === current.value?.id).slice(0, 3).map((t) => t.title))
+/** Not remembered, so a task never starts by surprise. */
+const mode = ref<'discuss' | 'build'>('discuss')
+const MODES = [{ value: 'discuss', label: 'Discuss' }, { value: 'build', label: 'Build' }] as const
 
-const prompt = ref('')
-const input = ref<HTMLTextAreaElement>()
-const busy = ref(false)
-const error = ref<string | null>(null)
-
-async function submit(start: boolean) {
-  if (!prompt.value.trim() || busy.value || !current.value) return
-  busy.value = true
-  error.value = null
-  try {
-    const t = await create({ ...splitPrompt(prompt.value), start, repoId: current.value.id })
-    prompt.value = ''
-    if (start) router.push(`/tasks/${t.id}`)
-  } catch (e) {
-    error.value = (e as Error).message
-  } finally {
-    busy.value = false
-  }
+const createTask = (text: string, done: () => void, start: boolean) => run(async () => {
+  const t = await create({ ...splitPrompt(text), start, repoId: current.value!.id })
+  done()
+  if (start) await router.push(`/tasks/${t.id}`)
+})
+function send(text: string, done: () => void, images: string[]) {
+  if (mode.value === 'discuss') startDiscussion(text, done, images)
+  else createTask(text, done, true)
 }
 
-function reuse(title: string) {
-  prompt.value = title
-  input.value?.focus()
+const repoName = (id: number) => (repos.value.length > 1 ? repos.value.find((r) => r.id === id)?.name : undefined)
+function reasonOf(d: Discussion): string | undefined {
+  if (d.status === 'interrupted') return 'Continue'
+  if (d.asking && d.status !== 'running') return 'Answer'
+  if (d.pr?.state === 'open') return 'Open PR'
 }
+const needsTasks = computed(() => tasks.value.filter((t) => NEEDS_YOU.includes(t.state)))
+const needsTalks = computed(() => discussions.value.flatMap((d) => {
+  const reason = reasonOf(d)
+  return reason ? [{ discussion: d, reason }] : []
+}))
+const needs = computed(() => needsTasks.value.length + needsTalks.value.length)
+const RECENT_SHOWN = 8
+const others = computed(() => discussions.value.filter((d) => !reasonOf(d)))
+const recent = computed(() => others.value.slice(0, RECENT_SHOWN))
+
+const summary = computed(() => {
+  const building = tasks.value.filter((t) => WORKING.includes(t.state)).length
+  const backlog = tasks.value.filter((t) => t.state === 'backlog').length
+  return [building && `${building} building`, backlog && `${backlog} in backlog`].filter(Boolean).join(' · ')
+})
 
 const addingRepo = ref(false)
-
-function onRepoChange(e: Event) {
-  const v = (e.target as HTMLSelectElement).value
-  if (v === 'add') {
-    addingRepo.value = true
-    ;(e.target as HTMLSelectElement).value = String(current.value?.id ?? '')
-  } else select(Number(v))
+function onRepoChange(v: string | number) {
+  if (v === 'add') addingRepo.value = true
+  else select(Number(v))
 }
 
 onMounted(loadRepos)
@@ -78,62 +83,53 @@ onMounted(loadRepos)
         </div>
       </section>
 
-      <template v-else-if="current">
-        <h1 class="home-view-title">What should we build?</h1>
+      <!-- Only hidden while adding a repository, so what you typed stays. -->
+      <div v-if="current" v-show="!addingRepo" class="home-view-content">
+        <h1 class="home-view-title">What do you want to talk about, or build?</h1>
 
-        <form class="home-view-prompt" @submit.prevent="submit(true)">
-          <label class="home-view-prompt-label" for="home-view-prompt">Describe the task</label>
-          <textarea
-            id="home-view-prompt"
-            ref="input"
-            v-model="prompt"
-            class="home-view-prompt-input"
-            rows="4"
-            placeholder="Describe a feature, a bug or a change. Paste an error or a link if you have one."
-            @keydown.enter.ctrl.prevent="submit(true)"
-            @keydown.enter.meta.prevent="submit(true)"
-          />
-          <div class="home-view-prompt-bar">
-            <select class="home-view-repo" aria-label="Repository" :value="current.id" @change="onRepoChange">
-              <option v-for="r in repos" :key="r.id" :value="r.id">{{ r.name }}</option>
-              <option value="add">+ Add repository…</option>
-            </select>
-            <span class="home-view-hint">Ctrl+Enter</span>
-            <BaseButton class="home-view-later" :disabled="busy || !prompt.trim()" @click="submit(false)">Add to backlog</BaseButton>
-            <BaseButton type="submit" variant="primary" class="home-view-start" :disabled="busy || !prompt.trim()">Start</BaseButton>
+        <MessageBox
+          class="home-view-prompt"
+          :class="`home-view-prompt--${mode}`"
+          :label="mode === 'discuss' ? 'Start a discussion' : 'Describe the task'"
+          :placeholder="mode === 'discuss' ? 'Ask about the code, think out loud, or try an idea.' : 'Describe a feature, a bug or a change. Paste an error or a link if you have one.'"
+          :send-label="mode === 'discuss' ? 'Send' : 'Start'"
+          :no-images="mode === 'build' ? 'Tasks can\'t take images. Remove them, or switch to Discuss.' : undefined"
+          :rows="3"
+          attach
+          :busy="busy"
+          :error="error"
+          @send="send"
+        >
+          <div class="home-view-mode" role="group" aria-label="Mode">
+            <button v-for="m in MODES" :key="m.value" class="home-view-mode-option" type="button" :aria-pressed="mode === m.value" @click="mode = m.value">{{ m.label }}</button>
           </div>
-        </form>
-        <p v-if="error || loadError" class="home-view-error" role="alert">{{ error ?? loadError }}</p>
+          <!-- The key puts the choice back after "Add repository". -->
+          <QuietSelect :key="String(addingRepo)" :model-value="current.id" label="Repository" @update:model-value="onRepoChange">
+            <option v-for="r in repos" :key="r.id" :value="r.id">{{ r.name }}</option>
+            <option value="add">+ Add repository…</option>
+          </QuietSelect>
+          <ModelPicker v-if="mode === 'discuss'" v-model="pick" :agents="models" />
+          <template v-if="mode === 'build'" #actions="{ text, done, disabled }">
+            <BaseButton class="home-view-later" :disabled="disabled" @click="createTask(text, done, false)">Add to backlog</BaseButton>
+          </template>
+          <template v-if="mode === 'build'" #send>Start</template>
+        </MessageBox>
+        <p v-if="tasksError || discussionsError" class="home-view-error" role="alert">{{ tasksError ?? discussionsError }}</p>
 
-        <div v-if="recent.length" class="home-view-recent" aria-label="Recent prompts">
-          <button v-for="t in recent" :key="t" class="home-view-recent-item" type="button" @click="reuse(t)">{{ t }}</button>
-        </div>
-
-        <section v-if="needsYou.length" class="home-view-section" aria-labelledby="home-view-needs">
-          <h2 id="home-view-needs" class="home-view-section-title">Needs you <span>{{ needsYou.length }}</span></h2>
-          <TaskRow v-for="t in needsYou" :key="t.id" :task="t" :repo-name="repos.length > 1 ? repoName(t.repoId) : undefined" />
+        <section v-if="needs" class="home-view-section" aria-labelledby="home-view-needs">
+          <h2 id="home-view-needs" class="home-view-section-title">Needs you <span>{{ needs }}</span></h2>
+          <TaskRow v-for="t in needsTasks" :key="t.id" :task="t" :repo-name="repoName(t.repoId)" />
+          <DiscussionRow v-for="n in needsTalks" :key="n.discussion.id" class="home-view-talk" :discussion="n.discussion" :reason="n.reason" :repo-name="repoName(n.discussion.repoId)" />
         </section>
 
-        <section v-if="working.length" class="home-view-section" aria-labelledby="home-view-working">
-          <h2 id="home-view-working" class="home-view-section-title">
-            Working <span>{{ working.length }}</span>
-          </h2>
-          <TaskRow v-for="t in working" :key="t.id" :task="t" working :repo-name="repos.length > 1 ? repoName(t.repoId) : undefined" />
+        <section v-if="recent.length" class="home-view-section" aria-labelledby="home-view-recent">
+          <h2 id="home-view-recent" class="home-view-section-title">Recent discussions</h2>
+          <DiscussionRow v-for="d in recent" :key="d.id" class="home-view-talk" :discussion="d" :repo-name="repoName(d.repoId)" />
         </section>
+        <RouterLink v-if="others.length > recent.length" to="/discussions" class="home-view-more">Show all</RouterLink>
 
-        <section v-if="backlog.length" class="home-view-section" aria-labelledby="home-view-backlog">
-          <h2 id="home-view-backlog" class="home-view-section-title">Backlog <span>{{ backlog.length }}</span></h2>
-          <TaskRow v-for="t in backlog" :key="t.id" :task="t" :repo-name="repos.length > 1 ? repoName(t.repoId) : undefined" />
-        </section>
-
-        <section v-if="done.length" class="home-view-section" aria-labelledby="home-view-done">
-          <h2 id="home-view-done" class="home-view-section-title">
-            Done <span>{{ done.length }}</span>
-          </h2>
-          <TaskRow v-for="t in doneShown" :key="t.id" :task="t" :repo-name="repos.length > 1 ? repoName(t.repoId) : undefined" />
-          <button v-if="done.length > doneShown.length" class="home-view-more" type="button" @click="allDone = true">Show all {{ done.length }}</button>
-        </section>
-      </template>
+        <RouterLink v-if="summary" to="/board" class="home-view-summary">{{ summary }}</RouterLink>
+      </div>
     </main>
   </div>
 </template>
@@ -148,6 +144,7 @@ onMounted(loadRepos)
   flex-direction: column;
   gap: var(--space-3);
 }
+.home-view-content { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .home-view-title { margin: 0 0 var(--space-2); font-family: var(--font-name); font-size: 26px; letter-spacing: -0.01em; }
 .home-view-lead { margin: 0; color: var(--color-text-muted); }
 .home-view-onboard { display: flex; flex-direction: column; gap: var(--space-3); }
@@ -155,45 +152,22 @@ onMounted(loadRepos)
 .home-view-connect { display: inline-flex; align-items: center; min-height: 36px; color: var(--color-text); }
 .home-view-error { margin: 0; color: var(--color-important); font-size: var(--text-sm); }
 
-.home-view-prompt { border: 2px solid var(--color-text); background: var(--color-surface); &:focus-within { border-color: var(--color-select); } }
-.home-view-prompt-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.home-view-prompt-input {
-  display: block;
-  width: 100%;
-  min-height: 104px;
-  padding: var(--space-4) var(--space-4) var(--space-2);
-  border: none;
-  background: transparent;
-  font-size: 16px;
-  resize: vertical;
-  &:focus { outline: none; }
-}
-.home-view-prompt-bar { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3) var(--space-3); flex-wrap: wrap; }
-.home-view-repo {
+.home-view-prompt { border: 2px solid var(--color-text); &:focus-within { border-color: var(--color-select); } }
+.home-view-prompt :deep(.message-box-bar) { flex-wrap: wrap; gap: var(--space-2); }
+.home-view-prompt--build :deep(.message-box-send) { width: auto; margin-left: 0; padding: 0 20px; font-size: var(--text-sm); font-weight: 500; }
+.home-view-mode { display: inline-flex; order: -1; border: 1px solid var(--color-border); }
+.home-view-mode-option {
   min-height: 32px;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--color-border);
-  background: var(--color-surface-2);
+  padding: 0 var(--space-3);
+  border: none;
+  background: none;
+  color: var(--color-text);
   font-family: var(--font-name);
   font-size: var(--text-sm);
-}
-.home-view-hint { margin-left: auto; font-family: var(--font-code); font-size: var(--text-xs); color: var(--color-text-muted); }
-.home-view-start { padding: 6px 20px; }
-
-.home-view-recent { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.home-view-recent-item {
-  max-width: 100%;
-  padding: 4px 10px;
-  border: 1px dashed var(--color-border);
-  background: none;
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   cursor: pointer;
-  &:hover { border-style: solid; color: var(--color-text); }
+  &[aria-pressed='true'] { background: var(--color-select); color: var(--color-select-text); }
 }
+.home-view-later { margin-left: auto; }
 
 .home-view-section { margin-top: var(--space-6); }
 .home-view-section-title {
@@ -208,14 +182,18 @@ onMounted(loadRepos)
   & span { font-weight: 400; color: var(--color-text-muted); }
 }
 
-.home-view-more { min-height: 36px; padding: 0; border: none; background: none; color: var(--color-text); font-size: var(--text-sm); font-weight: 600; text-decoration: underline; cursor: pointer; }
+.home-view-talk { padding-inline: 0; border-bottom: 1px solid var(--color-border); }
+.home-view-more, .home-view-summary { align-self: flex-start; display: inline-flex; align-items: center; min-height: 36px; color: var(--color-text); font-size: var(--text-sm); font-weight: 600; text-underline-offset: 3px; }
+.home-view-summary { margin-top: var(--space-4); }
 
+@media (max-width: 760px), (pointer: coarse) {
+  .home-view-mode-option { min-height: 36px; }
+  .home-view-prompt :deep(.message-box-send) { min-height: 36px; }
+}
 @media (max-width: 760px) {
   .home-view-main { padding: var(--space-6) var(--space-3); }
   .home-view-title { font-size: 21px; }
-  .home-view-hint { display: none; }
-  .home-view-repo { min-height: 36px; flex: 1 1 100%; }
-  .home-view-later, .home-view-start { flex: 1; justify-content: center; }
-  .home-view-recent-item { min-height: 36px; }
+  .home-view-mode { flex-basis: 100%; }
+  .home-view-mode-option { flex: 1; }
 }
 </style>

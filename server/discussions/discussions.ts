@@ -35,7 +35,7 @@ import { interactive, providers } from '../agents/index.ts'
 import { choice, modelOf } from '../agents/model.ts'
 import { LimitError, isSessionGone } from '../agents/types.ts'
 import { splitHtml, pageTitle } from '../../shared/html.ts'
-import { writeQuestions } from '../../shared/questions.ts'
+import { readQuestions, writeQuestions } from '../../shared/questions.ts'
 import type {
   Decision, Discussion, DiscussionChecks, DiscussionDetail, DiscussionMessage, DiscussionStatus, TigerMilkConfig, HandoffDraft,
   Helper, ProviderName, Repo, Task, TaskState,
@@ -63,9 +63,15 @@ function row(id: number): Row {
 }
 const messages = (id: number) => db.all<MessageRow>('SELECT * FROM discussion_messages WHERE discussion_id = ? ORDER BY id', id)
 
+/** The agent showed a question card after your last message (the chat's rule for an unanswered card). */
+const asking = (id: number) => db.all<{ text: string }>(
+  "SELECT text FROM discussion_messages WHERE discussion_id = ? AND role = 'agent' AND id > COALESCE((SELECT MAX(id) FROM discussion_messages WHERE discussion_id = ? AND role = 'you'), 0)", id, id,
+).some((m) => readQuestions(m.text))
+
 const toDiscussion = (r: Row): Discussion => ({
   id: r.id, repoId: r.repo_id, title: r.title, agent: r.agent, model: r.model ?? undefined, effort: r.effort ?? undefined, status: r.status, base: r.base, branch: r.branch ?? undefined,
   limitUntil: r.limit_until ?? undefined,
+  asking: asking(r.id),
   pr: r.pr_number ? { number: r.pr_number, url: r.pr_url ?? '', state: r.pr_state ?? 'open' } : undefined,
   createdAt: r.created_at, updatedAt: r.updated_at,
 })

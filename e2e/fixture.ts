@@ -35,8 +35,9 @@ export async function addRepoAndPick(page: Page, fx: Pick<Fixture, 'pipe' | 'slu
   await page.getByLabel('Repository', { exact: true }).selectOption({ label: repo.name })
 }
 
-/** Home page: type the prompt and Start; TigerMilk opens the new task. */
+/** Home page: switch to Build, type the prompt and Start; TigerMilk opens the new task. */
 export async function createTask(page: Page, title: string) {
+  await page.getByRole('button', { name: 'Build', exact: true }).click()
   await page.getByLabel('Describe the task').fill(title)
   await page.getByRole('button', { name: 'Start', exact: true }).click()
   await expect(page).toHaveURL(/\/tasks\/\d+$/)
