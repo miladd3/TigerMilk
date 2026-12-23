@@ -229,7 +229,8 @@ flowchart LR
 A place to talk to an agent (`claude` or `codex`) about a repository without starting a task. It ends in a pull request, a task, or just an answer.
 
 - Each discussion has one agent session and its own git worktree and branch. The agent can read, run and change code there, and look things up on the web. It never commits or pushes.
-- Replies show while they are written. A message sent meanwhile stops the agent and is answered in the same session. At the plan limit a discussion waits and goes on like a task (§8.2).
+- Replies show while they are written. Claude stays open during the talk: it reads a message you send meanwhile between two steps, and a stop or another model needs no restart. After 10 quiet minutes it closes, and your next message continues the session. Codex is stopped by a message and answers it in the same session.
+- Claude can ask you to choose between options. Click one or answer in your own words. Codex and the chat about a spec ask in plain text. At the plan limit a discussion waits and goes on like a task (§8.2).
 - You pick the model and the effort, also between replies. The list, with exact versions, comes from the agent's own CLI.
 - Each finished reply says how long it took and its tokens. Under the message box: how full the context is, the tokens, and the CLI's cost estimate. A number the CLI doesn't report is left out. Stopped replies are not counted.
 - You can paste or attach images. They are saved in the worktree, in a folder git ignores, and the agent gets their paths.
@@ -342,7 +343,7 @@ We **don't** call model APIs ourselves and we **don't** read or store login toke
 
 | Provider  | How                                                         | Login                         |
 | --------- | ----------------------------------------------------------- | ----------------------------- |
-| Anthropic | `@anthropic-ai/claude-agent-sdk` → local `claude` binary    | `claude auth login` on server |
+| Anthropic | the local `claude`: started per run for tasks, kept open through `@anthropic-ai/claude-agent-sdk` for discussions | `claude auth login` on server |
 | OpenAI    | `codex app-server` (JSON-RPC)                               | `codex login` (device code)   |
 
 This is the same approach T3 Code uses.

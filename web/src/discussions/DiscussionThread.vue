@@ -1,25 +1,29 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import AskCard from './AskCard.vue'
 import HtmlCard from '@/shared/HtmlCard.vue'
 import TaskDraft from './TaskDraft.vue'
 import { clock, count, duration } from '@/shared/format'
 import { renderMarkdown } from '@/shared/markdown'
+import { readQuestions } from '@shared/questions'
 import { splitTask } from '@shared/taskdraft'
 import { splitHtml } from '@shared/html'
-import type { DiscussionDetail, DiscussionMessage, HandoffDraft } from '@shared/types'
+import type { DiscussionDetail, DiscussionMessage, HandoffDraft, Question } from '@shared/types'
 
 /** The talk: what you said, what the agent said (with its HTML cards), and its steps folded into one line. */
 const props = defineProps<{ discussion: DiscussionDetail }>()
-const emit = defineEmits<{ task: [draft: HandoffDraft] }>()
+const emit = defineEmits<{ task: [draft: HandoffDraft]; answer: [text: string] }>()
 
-type Item = { kind: 'message'; key: number; message: DiscussionMessage } | { kind: 'steps'; key: number; steps: string[] }
+type Item = { kind: 'message'; key: number; message: DiscussionMessage } | { kind: 'ask'; key: number; questions: Question[] } | { kind: 'steps'; key: number; steps: string[] }
 
 const items = computed(() => {
   const out: Item[] = []
   for (const m of props.discussion.messages) {
     const last = out.at(-1)
     const text = m.parts[0]?.kind === 'text' ? m.parts[0].text : ''
-    if (m.role !== 'tool') out.push({ kind: 'message', key: m.id, message: m })
+    const questions = m.role === 'agent' && readQuestions(text)
+    if (questions) out.push({ kind: 'ask', key: m.id, questions })
+    else if (m.role !== 'tool') out.push({ kind: 'message', key: m.id, message: m })
     else if (last?.kind === 'steps') last.steps.push(text)
     else out.push({ kind: 'steps', key: m.id, steps: [text] })
   }
@@ -31,6 +35,7 @@ function yours(m: DiscussionMessage) {
   const [, said, files] = text.match(/^([\s\S]*)\n\nAttached images: (.*)$/) ?? [, text, '']
   return { said, images: files ? files.split(', ').length : 0 }
 }
+const lastSaid = computed(() => Math.max(0, ...props.discussion.messages.filter((m) => m.role === 'you').map((m) => m.id)))
 const working = computed(() => props.discussion.status === 'running')
 /** The reply so far. A page shows once it is whole. */
 const live = computed(() => (working.value ? splitHtml(props.discussion.live.text, true) : []))
@@ -51,6 +56,9 @@ const lastSteps = computed(() => items.value.at(-1)?.kind === 'steps')
             <li v-for="(s, j) in it.steps" :key="j">{{ s }}</li>
           </ul>
         </details>
+      </li>
+      <li v-else-if="it.kind === 'ask'" class="discussion-thread-item">
+        <AskCard :questions="it.questions" :answered="lastSaid > it.key" @answer="emit('answer', $event)" />
       </li>
       <li v-else class="discussion-thread-item" :class="`discussion-thread-item--${it.message.role}`">
         <template v-if="it.message.role === 'agent'">

@@ -213,7 +213,7 @@ install_app() {
   log=$HOME_DIR/build.log
   (
     cd "$new" && PATH="$HOME_DIR/node/bin:$PATH" && export PATH &&
-      npm ci --ignore-scripts --no-audit --no-fund && npx vite build web && npm prune --omit=dev --ignore-scripts --no-audit --no-fund
+      npm ci --ignore-scripts --no-audit --no-fund && npx vite build web && npm prune --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
   ) >"$log" 2>&1 || { tail -n 20 "$log" >&2; die "The build failed (full log: $log)."; }
 }
 

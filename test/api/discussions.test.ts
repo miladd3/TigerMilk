@@ -6,6 +6,7 @@ import { request } from 'node:http'
 import { join } from 'node:path'
 import { addOrigin, git, makeRepo, startServer, waitFor, type TestServer } from '../helpers.ts'
 import { startFakeGitHub } from '../fakes/fake-github.ts'
+import { readQuestions } from '../../shared/questions.ts'
 import type { AgentModels, Discussion, DiscussionDetail, HandoffDraft, Review, ServerEvent, Task, TaskDetail } from '../../shared/types.ts'
 
 const servers: TestServer[] = []
@@ -117,25 +118,70 @@ test('codex answers too, and keeps its session', async () => {
   assert.ok(b.resume)
 })
 
-test('a message redirects the working agent; stop ends it and keeps what it wrote', async () => {
+test('a message redirects codex; stop ends it', async () => {
   const { s, repoId } = await setup()
   s.script([{ kind: 'discuss', nth: 1, sleepMs: 8000 }, { kind: 'discuss', nth: 3, sleepMs: 8000 }])
-  const { id } = await start(s, repoId, 'Look into retries')
-  await until(s, id, (d) => d.live.text)
+  const { id } = await start(s, repoId, 'Look into retries', 'codex')
+  await waitFor(() => talk(s).length === 1)
   await say(s, id, 'Only for refunds')
   let d = await until(s, id, (x) => x.status === 'idle')
   assert.equal(talk(s).length, 2)
-  assert.equal(talk(s)[1].resume, talk(s)[0].session)
+  assert.ok(talk(s)[1].resume)
   assert.match(talk(s)[1].prompt, /stopped you to send a message[\s\S]*Look into retries\n\nOnly for refunds/)
-  assert.ok(d.messages.some((m) => m.role === 'agent' && m.parts[0].kind === 'text' && m.parts[0].text === 'Let me look at'), 'the cut-off text stays')
 
   await say(s, id, 'More')
-  await until(s, id, (x) => x.live.text)
+  await waitFor(() => talk(s).length === 3)
   await s.api('POST', `/api/discussions/${id}/stop`)
   d = await get(s, id)
   assert.equal(d.status, 'idle')
   assert.equal(textOf(d, -1), 'You stopped the agent')
   assert.equal((await s.raw('POST', `/api/discussions/${id}/continue`)).status, 409)
+})
+
+test('Claude stays open: a message, another model and a stop need no restart', async () => {
+  const { s, repoId } = await setup()
+  s.script([{ kind: 'discuss', nth: 1, sleepMs: 1500 }, { kind: 'discuss', nth: 3, sleepMs: 8000 }])
+  const { id } = await start(s, repoId, 'Look into retries')
+  await until(s, id, (d) => d.live.text)
+  await say(s, id, 'Only for refunds')
+  await s.api('PATCH', `/api/discussions/${id}`, { model: 'opus' })
+  let d = await idle(s, id, 2)
+  assert.deepEqual(talk(s).map((c) => c.prompt.trim()), ['Look into retries', 'Only for refunds'], 'nothing is cut off or said twice')
+  assert.equal(talk(s)[1].args[talk(s)[1].args.indexOf('--model') + 1], 'opus')
+  assert.equal(d.used!.tokens, 300)
+
+  await say(s, id, 'More')
+  await until(s, id, (x) => x.live.text)
+  await s.api('POST', `/api/discussions/${id}/stop`)
+  d = await get(s, id)
+  assert.deepEqual([d.status, textOf(d, -2), textOf(d, -1)], ['idle', 'Let me look at', 'You stopped the agent'])
+  await say(s, id, 'And now?')
+  await idle(s, id, 4)
+
+  // A message that waits when you press stop is not answered after it.
+  s.script([{ kind: 'discuss', nth: 5, sleepMs: 8000 }])
+  await say(s, id, 'Again')
+  await until(s, id, (x) => x.live.text)
+  await say(s, id, 'Wait')
+  await s.api('POST', `/api/discussions/${id}/stop`)
+  await say(s, id, 'Last')
+  await idle(s, id, 6)
+  assert.deepEqual(talk(s).slice(2).map((c) => c.prompt.trim()), ['More', 'And now?', 'Again', 'Last'])
+  assert.equal(new Set(talk(s).map((c) => c.session)).size, 1, 'one session all along')
+  // Every call came from the same open CLI until the last stop, which had to end it.
+  assert.equal(new Set(talk(s).slice(0, 5).map((c) => c.parent)).size, 1)
+  assert.notEqual(talk(s)[5].parent, talk(s)[0].parent)
+})
+
+test('Claude asks you to choose; the answer is your next message', async () => {
+  const { s, repoId } = await setup()
+  const { id } = await start(s, repoId, 'Ask me first')
+  const d = await idle(s, id, 2)
+  const asked = readQuestions(textOf(d, 1))!
+  assert.deepEqual([asked[0].question, asked[0].options.map((o) => o.label)], ['How long may a retry wait?', ['Short', 'Long']])
+  await say(s, id, 'Short')
+  await idle(s, id, 3)
+  assert.equal(talk(s).at(-1).prompt.trim(), 'Short')
 })
 
 test('shows what the replies took, and answers with the picked model', async () => {
