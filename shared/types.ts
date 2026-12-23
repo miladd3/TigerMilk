@@ -581,6 +581,8 @@ export interface Discussion {
   branch?: string
   /** Set while it waits for the plan limit (epoch ms). */
   limitUntil?: number
+  /** The agent asked a question and you have not written since. */
+  asking: boolean
   pr?: { number: number; url: string; state: 'open' | 'merged' | 'closed' }
   createdAt: string
   updatedAt: string

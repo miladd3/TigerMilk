@@ -64,6 +64,7 @@ async function approve(s: TestServer, key: string) {
   for (const f of r.files.filter((x) => x.class === 'important')) await s.api('PATCH', `/api/reviews/${key}/files`, { path: f.path, reviewed: true })
   await s.api('POST', `/api/reviews/${key}/decision`, { decision: 'approved' })
 }
+const asking = async (s: TestServer) => (await s.api<Discussion[]>('GET', '/api/discussions'))[0].asking
 const talk = (s: TestServer) => s.calls().filter((c) => c.kind === 'discuss')
 const textOf = (d: DiscussionDetail, i: number) => { const p = d.messages.at(i)!.parts[0]; return p.kind === 'text' ? p.text : p.kind }
 
@@ -189,9 +190,12 @@ test('Claude asks you to choose; the answer is your next message', async () => {
   const d = await idle(s, id, 2)
   const asked = readQuestions(textOf(d, 1))!
   assert.deepEqual([asked[0].question, asked[0].options.map((o) => o.label)], ['How long may a retry wait?', ['Short', 'Long']])
+  assert.equal(await asking(s), true)
   await say(s, id, 'Short')
+  assert.equal(await asking(s), false)
   await idle(s, id, 3)
   assert.equal(talk(s).at(-1).prompt.trim(), 'Short')
+  assert.equal(await asking(s), false)
 })
 
 test('Codex asks you to choose too', async () => {
@@ -200,9 +204,12 @@ test('Codex asks you to choose too', async () => {
   const d = await idle(s, id, 2)
   const asked = readQuestions(d.messages.filter((m) => m.role === 'agent').map((m) => (m.parts[0].kind === 'text' ? m.parts[0].text : ''))[0])!
   assert.deepEqual([asked[0].question, asked[0].options.map((o) => o.label)], ['How long may a retry wait?', ['Short', 'Long']])
+  assert.equal(await asking(s), true)
   await say(s, id, 'Short')
+  assert.equal(await asking(s), false)
   await idle(s, id, 3)
   assert.equal(talk(s).at(-1).prompt.trim(), 'Short')
+  assert.equal(await asking(s), false)
 })
 
 test('Claude starts helpers that only read; the chat shows what each one does', async () => {

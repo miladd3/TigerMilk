@@ -44,7 +44,7 @@ test('set up a fresh server from the browser', async ({ page }, info) => {
     await shot('welcome-3')
     await expectNoSideScroll(page)
     await page.getByRole('button', { name: 'Open TigerMilk' }).click()
-    await expect(page.getByLabel('Describe the task')).toBeVisible()
+    await expect(page.getByLabel('Start a discussion')).toBeVisible()
 
     // Both accounts reach the repository, so its settings offer the choice.
     await page.goto(`${s.url}/repos/1/settings`)

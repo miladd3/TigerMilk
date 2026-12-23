@@ -1,12 +1,18 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
-/** The box you type a message to an agent in. Choices or a hint go in the slot. `attach`: takes images too. `stoppable`: an empty box offers Stop. */
-const props = defineProps<{ label: string; placeholder: string; busy?: boolean; error?: string | null; sendLabel?: string; rows?: number; attach?: boolean; stoppable?: boolean }>()
+/** The box you type a message to an agent in. Choices or a hint go in the slot. `attach`: takes images too. `stoppable`: an empty box offers Stop.
+ *  `noImages`: images can't be sent right now; why. More buttons go in the `actions` slot, the send button's face in `send`. */
+const props = defineProps<{ label: string; placeholder: string; busy?: boolean; error?: string | null; sendLabel?: string; rows?: number; attach?: boolean; stoppable?: boolean; noImages?: string }>()
 const emit = defineEmits<{ send: [text: string, done: () => void, images: string[]]; stop: [] }>()
 const text = ref('')
 /** Data URLs. */
 const images = ref<string[]>([])
+
+/** Attached images that can't go along: kept, but nothing is sent. */
+const blocked = computed(() => !!props.noImages && images.value.length > 0)
+const disabled = computed(() => props.busy || !text.value.trim() || blocked.value)
+const done = () => { text.value = ''; images.value = [] }
 
 function addImages(files?: FileList | null) {
   for (const f of files ?? []) {
@@ -17,7 +23,7 @@ function addImages(files?: FileList | null) {
   }
 }
 function onPaste(e: ClipboardEvent) {
-  if (props.attach) addImages(e.clipboardData?.files)
+  if (props.attach && !props.noImages) addImages(e.clipboardData?.files)
 }
 function onPick(e: Event) {
   const input = e.target as HTMLInputElement
@@ -26,9 +32,8 @@ function onPick(e: Event) {
 }
 
 function send() {
-  const t = text.value.trim()
-  if (!t || props.busy) return
-  emit('send', t, () => { text.value = ''; images.value = [] }, images.value)
+  if (disabled.value) return
+  emit('send', text.value.trim(), done, images.value)
 }
 function onKey(e: KeyboardEvent) {
   // Enter sends, Shift+Enter is a new line; on a phone the button sends.
@@ -56,18 +61,20 @@ function onKey(e: KeyboardEvent) {
       </li>
     </ul>
     <div class="message-box-bar">
-      <label v-if="attach" class="message-box-attach" title="Attach images">
+      <label v-if="attach && !noImages" class="message-box-attach" title="Attach images">
         <svg class="message-box-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m16 9.5-6 6a3.9 3.9 0 0 1-5.5-5.500l6.5-6.500a2.6 2.6 0 0 1 3.7 3.700l-6.4 6.400a1.3 1.3 0 0 1-1.9-1.900l5.6-5.5" /></svg>
         <input class="message-box-file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple aria-label="Attach images" @change="onPick">
       </label>
       <slot />
+      <slot name="actions" :text="text.trim()" :done="done" :disabled="disabled" />
       <button v-if="stoppable && !text.trim()" class="message-box-send" type="button" aria-label="Stop" title="Stop" :disabled="busy" @click="emit('stop')">
         <svg class="message-box-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="6" width="8" height="8" rx="1.5" fill="currentColor" /></svg>
       </button>
-      <button v-else class="message-box-send" type="submit" :aria-label="sendLabel ?? 'Send'" :title="sendLabel ?? 'Send'" :disabled="busy || !text.trim()">
-        <svg class="message-box-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.500v-11m-4.5 4.5 4.5-4.5 4.5 4.5" /></svg>
+      <button v-else class="message-box-send" type="submit" :aria-label="sendLabel ?? 'Send'" :title="sendLabel ?? 'Send'" :disabled="disabled">
+        <slot name="send"><svg class="message-box-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.500v-11m-4.5 4.5 4.5-4.5 4.5 4.5" /></svg></slot>
       </button>
     </div>
+    <p v-if="blocked" class="message-box-note" role="status">{{ noImages }}</p>
     <p v-if="error" class="message-box-error" role="alert">{{ error }}</p>
   </form>
 </template>
@@ -109,5 +116,6 @@ function onKey(e: KeyboardEvent) {
   cursor: pointer;
   &:disabled { background: var(--color-surface-2); color: var(--color-text-muted); cursor: default; }
 }
+.message-box-note { margin: 0; padding: 0 var(--space-4) var(--space-3); color: var(--color-text-muted); font-size: var(--text-sm); }
 .message-box-error { margin: 0; padding: 0 var(--space-4) var(--space-3); color: var(--color-important); font-size: var(--text-sm); overflow-wrap: anywhere; }
 </style>

@@ -20,7 +20,6 @@ async function toggleNotify() {
     <nav class="app-bar-nav">
       <RouterLink to="/" class="app-bar-link" exact-active-class="app-bar-link--active">Home</RouterLink>
       <RouterLink to="/board" class="app-bar-link" active-class="app-bar-link--active">Board</RouterLink>
-      <RouterLink to="/discussions" class="app-bar-link" active-class="app-bar-link--active">Discussions</RouterLink>
       <RouterLink to="/review/new" class="app-bar-link" active-class="app-bar-link--active">Review</RouterLink>
       <RouterLink v-if="settingsTo" :to="settingsTo" class="app-bar-link" active-class="app-bar-link--active">Settings</RouterLink>
     </nav>
@@ -87,7 +86,7 @@ async function toggleNotify() {
   .app-bar-side { margin-left: 0; flex-basis: 100%; justify-content: space-between; }
   .app-bar-usage { overflow-x: auto; }
 }
-/* Five links fill a phone's width: Home does what the logo does. */
+/* The links fill a phone's width: Home does what the logo does. */
 @media (max-width: 480px) {
   .app-bar-logo { display: none; }
   .app-bar-nav { flex: 1; justify-content: space-between; }

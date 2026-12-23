@@ -37,7 +37,7 @@ test('an open app notices a new version, and loads it once it runs, without a re
 
   // Installed, maybe from another device. Text that is not sent yet is kept until it is.
   await page.evaluate(() => { document.body.dataset.old = 'yes' })
-  const box = page.getByLabel('Describe the task')
+  const box = page.getByLabel('Start a discussion')
   await box.fill('half a thought')
   state = { ...none, version: 'two' }
   await reopen()
