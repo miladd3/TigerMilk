@@ -235,7 +235,7 @@ A place to talk to an agent (`claude` or `codex`) about a repository without sta
 - You pick the model and the effort, also between replies. The list, with exact versions, comes from the agent's own CLI.
 - Each finished reply says how long it took and its tokens. Under the message box: how full the context is, the tokens, and the CLI's cost estimate. A number the CLI doesn't report is left out. Stopped replies are not counted.
 - You can paste or attach images. They are saved in the worktree, in a folder git ignores, and the agent gets their paths.
-- **HTML card**: a reply can hold a whole HTML page. It shows as a card in the chat, with Full screen and New tab. The page is sealed: it runs its own scripts, but has its own origin (CSP `sandbox`), so it can't read TigerMilk's storage or call its API.
+- **HTML card**: a reply can hold a whole HTML page. It shows as a card in the chat, with Full screen and New tab. The agent designs it as a normal web page: a small one is shown whole, a big one is zoomed out in a window that scrolls. The page is sealed: it runs its own scripts, but has its own origin (CSP `sandbox`), so it can't read TigerMilk's storage or call its API.
 - **Open PR**: the agent drafts title and description, you edit them, and TigerMilk commits, pushes and opens it. Then the verify commands run and the review (§6) opens. Merge in TigerMilk needs passed checks and your approval. Request changes goes to the discussion's agent.
 - **Make a task**: press the button or ask for it in the chat. The agent drafts it from the talk, you edit it, and when you press Start task it starts in the pipeline (§5) with its own branch. Code changed in the discussion is not carried over.
 

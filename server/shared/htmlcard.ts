@@ -71,8 +71,9 @@ export function serve(key: string, res: ServerResponse) {
   }
   res.writeHead(200, {
     'content-type': 'text/html; charset=utf-8',
-    // Popups: links in a new tab open normal pages. Never add allow-same-origin.
-    'content-security-policy': "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; frame-ancestors 'self'",
+    // Popups: links in a new tab open normal pages. Modals work in a new tab only: the frame in the chat doesn't
+    // allow them, or a page could block TigerMilk with alerts. Never add allow-same-origin.
+    'content-security-policy': "sandbox allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox; frame-ancestors 'self'",
     'referrer-policy': 'no-referrer',
     'x-content-type-options': 'nosniff',
     'cache-control': 'private, no-cache',

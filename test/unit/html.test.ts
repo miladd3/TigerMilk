@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { pageTitle, splitHtml } from '../../shared/html.ts'
-import { heightFollower } from '../../web/src/shared/card-height.ts'
+import { cardBox, heightFollower, isBig } from '../../web/src/shared/card-height.ts'
 
 const page = '<!doctype html>\n<html><head><title>Retry &amp; wait</title></head><body>hi</body></html>'
 
@@ -43,4 +43,14 @@ test('a card follows its page, but not into a loop', () => {
   for (let t = 210; t < 400; t += 16) h = f(h + 32, t)
   assert.equal(h, 300)
   assert.equal(heightFollower()(1e9, 0), 20_000)
+})
+
+test('a big page is zoomed out to fit its card', () => {
+  assert.deepEqual(cardBox({ height: 300, wide: 0, big: false }, 700), { width: 700, height: 300, scale: 1 })
+  // A diagram wider than the card is still shown whole.
+  assert.deepEqual(cardBox({ height: 300, wide: 1400, big: false }, 700), { width: 1400, height: 300, scale: 0.5 })
+  assert.deepEqual(cardBox({ height: 5000, wide: 0, big: true }, 640), { width: 1280, height: 900, scale: 0.5 })
+  // A phone gets the page's phone layout.
+  assert.deepEqual(cardBox({ height: 5000, wide: 0, big: true }, 360), { width: 360, height: 600, scale: 1 })
+  assert.ok(isBig(1500, 700) && !isBig(1500, 360) && !isBig(800, 700))
 })

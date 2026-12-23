@@ -2,15 +2,25 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useCardFrame } from './useCardFrame'
 
-/** An HTML page an agent wrote, in the chat. The page is sealed off: see server/shared/htmlcard.ts. */
-defineProps<{ title: string; url: string }>()
+/**
+ * An HTML page an agent wrote, in the chat. The page is sealed off: see server/shared/htmlcard.ts.
+ * A small page is shown whole. A big one is zoomed out, in a window that scrolls.
+ */
+const props = defineProps<{
+  title: string
+  url: string
+  /** Always show all of it at full size, for a page that is there to be read. */
+  whole?: boolean
+}>()
+
+const card = ref<HTMLElement>()
 
 const frame = ref<HTMLIFrameElement>()
 const fullFrame = ref<HTMLIFrameElement>()
 const dialog = ref<HTMLDialogElement>()
 const full = ref(false)
 
-const { height } = useCardFrame(frame)
+const { frameStyle } = useCardFrame(frame, { card, whole: props.whole })
 useCardFrame(fullFrame, { onEscape: close })
 
 function open() {
@@ -34,7 +44,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <figure class="html-card">
+  <figure ref="card" class="html-card">
     <figcaption class="html-card-bar">
       <span class="html-card-title">{{ title }}</span>
       <button class="html-card-action" type="button" @click="open">Full screen</button>
@@ -43,10 +53,10 @@ onBeforeUnmount(() => {
     <iframe
       ref="frame"
       class="html-card-frame"
-      :style="{ '--html-card-height': `${height}px` }"
+      :style="frameStyle"
       :src="`${url}#card`"
       :title="title"
-      sandbox="allow-scripts allow-forms"
+      sandbox="allow-scripts allow-forms allow-downloads"
     />
     <dialog ref="dialog" class="html-card-dialog" :aria-label="title" @close="full = false">
       <div class="html-card-bar">
@@ -54,13 +64,13 @@ onBeforeUnmount(() => {
         <a class="html-card-action" :href="url" target="_blank" rel="noopener">New tab</a>
         <button class="html-card-action" type="button" @click="close">Close</button>
       </div>
-      <iframe v-if="full" ref="fullFrame" class="html-card-frame html-card-frame--full" :src="url" :title="`${title}, full screen`" sandbox="allow-scripts allow-forms" />
+      <iframe v-if="full" ref="fullFrame" class="html-card-frame html-card-frame--full" :src="url" :title="`${title}, full screen`" sandbox="allow-scripts allow-forms allow-downloads" />
     </dialog>
   </figure>
 </template>
 
 <style scoped>
-.html-card { margin: 0; border: 1px solid var(--color-border); background: var(--color-surface); min-width: 0; }
+.html-card { margin: 0; border: 1px solid var(--color-border); background: var(--color-surface); min-width: 0; overflow: hidden; }
 .html-card-bar {
   display: flex;
   align-items: center;
@@ -83,7 +93,7 @@ onBeforeUnmount(() => {
   &:hover { background: var(--color-surface-2); }
 }
 /* color-scheme: the page inside follows light and dark like the app around it. */
-.html-card-frame { display: block; width: 100%; height: var(--html-card-height); border: none; color-scheme: light dark; }
+.html-card-frame { display: block; width: 100%; border: none; transform-origin: 0 0; color-scheme: light dark; }
 .html-card-frame--full { flex: 1; height: auto; min-height: 0; }
 .html-card-dialog {
   width: 100vw;

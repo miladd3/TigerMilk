@@ -41,7 +41,7 @@ function onPick(e: Event) {
       <button v-if="editable" class="spec-page-refresh" type="button" :disabled="disabled" @click="emit('refresh')">Update the page</button>
     </p>
 
-    <HtmlCard v-if="page?.url" :key="page.url" :title="title" :url="page.url" />
+    <HtmlCard v-if="page?.url" :key="page.url" :title="title" :url="page.url" whole />
     <div v-else-if="page?.text" class="spec-page-text" v-html="renderMarkdown(page.text, { headings: true })" />
     <p v-else class="spec-page-none">The agent wrote no page for this spec. The goal, checklist and files are below.</p>
   </section>

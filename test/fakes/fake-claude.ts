@@ -221,7 +221,14 @@ const PAGE = `<!doctype html>
 <html><head><title>Retry timeline</title><style>.bar { height: 24px; background: var(--accent) } button { min-height: 36px }</style></head>
 <body><p>Three tries, 7 seconds.</p><div class="bar"></div><p id="sealed"></p>
 <button onclick="this.after(Object.assign(document.createElement('div'), { style: 'height: 300px', id: 'more', textContent: 'More' }))">More</button>
-<script>try { localStorage.getItem('x'); sealed.textContent = 'open' } catch { sealed.textContent = 'sealed' }</script></body></html>`
+<script>try { document.cookie; sealed.textContent = 'open' } catch { sealed.textContent = 'sealed' }</script></body></html>`
+
+// A website as agents write them: a reset, rem sizes, a hero as tall as the window, and storage.
+const SITE = `<!doctype html>
+<html><head><title>Coffee shop</title><style>* { margin: 0; padding: 0; box-sizing: border-box } body { background: #fff; color: #111 }
+header { position: sticky; top: 0; background: #fff } .hero { min-height: 100vh; font-size: 2rem; background: #fde } .menu { height: 1500px }</style></head>
+<body><header>Coffee</header><section class="hero"><h1>Fresh every day</h1><p id="stored"></p></section><section class="menu">Menu</section>
+<script>localStorage.setItem('cups', 2); stored.textContent = localStorage.getItem('cups') + ' cups'</script></body></html>`
 
 /** One added line of a file in the prompt's diff, to quote as proof. */
 const quote = (part: string) => part.match(/^\+(?!\+)\s*(\S.*\w{4}.*)$/m)?.[1] ?? 'no such line'
@@ -307,7 +314,7 @@ switch (kind) {
   case 'discuss': {
     const said = prompt.replace(/\n\nAttached images: .*$/, '').split('\n\n').at(-1)!
     if (step.writeFiles || /\bfix\b/i.test(said)) write(step.writeFiles ?? { 'src/billing/feature.ts': `export const attempts = ${nth}\n` })
-    text = step.text ?? (/\bpage\b/i.test(said) ? `Here it is.\n\n\`\`\`html\n${PAGE}\n\`\`\`\n\nThe wait doubles each time.`
+    text = step.text ?? (/\bwebsite\b/i.test(said) ? `Here it is.\n\n\`\`\`html\n${SITE}\n\`\`\`` : /\bpage\b/i.test(said) ? `Here it is.\n\n\`\`\`html\n${PAGE}\n\`\`\`\n\nThe wait doubles each time.`
       : /\bmake a task\b/i.test(said) ? 'Here is a draft.\n\n````tigermilk-task\nCap the retry wait\n\nNever wait more than 8 s.\n````'
       : /\bfix\b/i.test(said) ? 'Fixed in `src/billing/feature.ts`.'
       : resume ? 'Yes, that works too.' : 'It **retries** up to 3 times.\n\n| Try | Wait |\n| --- | --- |\n| 1 | 1 s |\n| 2 | 2 s |')
