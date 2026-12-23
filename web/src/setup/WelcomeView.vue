@@ -51,7 +51,6 @@ onMounted(() => { if (!locked.value) void load() })
           Claude <span v-if="connections.claude" class="welcome-view-ok">✓ Connected</span>
         </h2>
         <ClaudeConnect v-if="!connections.claude" />
-        <p v-if="!connections.claude" class="welcome-view-lead">TigerMilk's agents work on your own Claude plan.</p>
       </section>
 
       <section class="welcome-view-step" aria-labelledby="welcome-github">

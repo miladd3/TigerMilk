@@ -56,7 +56,9 @@ On a Linux server (Intel/AMD or ARM), either way:
 | Previews | not yet | yes |
 | Data | Docker volume `tigermilk-data` | `~/.local/share/tigermilk/data` |
 
-Both print the address and a setup code. Open the address, enter the code, choose a password, then sign in to Claude, connect GitHub and pick a repository.
+Both print the address and a setup code. Open the address, enter the code, choose a password, connect GitHub and pick a repository.
+
+**Sign in to Claude** in a terminal on the server: the installer and the page both show the command (`claude auth login`, run inside the container with Docker). Add `--console` to pay per use through the Claude Console instead of using a plan. The sign-in is between you and Claude Code: TigerMilk never sees it, only asks `claude auth status` if there is one. It stays when you update.
 
 **Updating**: when `main` has something newer, an **Update** button appears at the top of every page, with the list of changes. On a native install it updates TigerMilk: it builds the new version while the old one keeps working, restarts, and goes back to the old one if the new one does not start. Running tasks continue by themselves after the restart; an answer in a discussion that was cut off waits for **Continue**. In Docker the button only shows the command to run on the server. Running the install command from the table again also updates, both ways. Data and settings are kept.
 

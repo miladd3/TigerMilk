@@ -135,8 +135,6 @@ route('POST', '/api/discussions/:id/task', (p, _, b) => discussions.makeTask(int
 
 // connecting a fresh server (welcome page)
 route('GET', '/api/connect', () => connect.status())
-route('POST', '/api/connect/claude', () => connect.claudeStart())
-route('POST', '/api/connect/claude/code', (_, __, b) => connect.claudeFinish(b.code))
 route('POST', '/api/connect/github', (_, __, b) => connect.saveGithub(b.token))
 route('GET', '/api/connect/github/repos', () => connect.githubRepos())
 route('POST', '/api/repos/clone', (_, __, b) => connect.clone(b.slug))

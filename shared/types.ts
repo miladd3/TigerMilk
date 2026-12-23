@@ -115,6 +115,8 @@ export interface UpdateState {
 
 export interface Connections {
   claude: boolean
+  /** The command to sign in with on the server, while Claude isn't. */
+  claudeLogin?: string
   github: boolean
   /** The token comes from GITHUB_TOKEN, so it can't be changed in the UI. */
   githubFromEnv: boolean

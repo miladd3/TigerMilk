@@ -1,61 +1,27 @@
-// Connecting a fresh server from the browser: sign the claude CLI in, save a GitHub token, clone repositories.
-import { spawn, type ChildProcess } from 'node:child_process'
+// Connecting a fresh server from the browser: see if the claude CLI is signed in, save a GitHub token, clone repositories.
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { hostname } from 'node:os'
 import { join, sep } from 'node:path'
 import * as git from '../shared/git.ts'
 import * as repos from '../repos/repos.ts'
 import { env } from '../shared/env.ts'
-import { safeEnv } from '../shared/childenv.ts'
 import { host } from '../shared/github.ts'
 import { providers } from '../agents/index.ts'
 import { HttpError } from '../repos/repos.ts'
 import type { Connections, GithubRepo, Repo } from '../../shared/types.ts'
 
 export async function status(): Promise<Connections> {
-  return { claude: await providers.claude.available(true), github: !!env.github.token, githubFromEnv: env.github.fromEnv }
+  const claude = await providers.claude.available(true)
+  return { claude, claudeLogin: claude ? undefined : claudeLogin(), github: !!env.github.token, githubFromEnv: env.github.fromEnv }
 }
 
-// ---------------------------------------------------------------- claude sign-in
-// `claude auth login` prints a link, then waits for the code that page shows. The CLI keeps its own login;
-// TigerMilk only passes the code along.
-
-interface Login { proc: ChildProcess; out: string; err: string; done: boolean }
-let current: Login | undefined
-
-const until = async (check: () => unknown, ms: number) => {
-  const end = Date.now() + ms
-  while (!check() && Date.now() < end) await new Promise((r) => setTimeout(r, 100))
-}
-
-export async function claudeStart(): Promise<{ url: string }> {
-  current?.proc.kill()
-  const proc = spawn(env.claudeBin, ['auth', 'login'], { env: safeEnv({ BROWSER: 'true' }), timeout: 15 * 60_000 })
-  const l: Login = (current = { proc, out: '', err: '', done: false })
-  proc.stdout.on('data', (c) => (l.out += c))
-  proc.stderr.on('data', (c) => (l.err += c))
-  proc.stdin.on('error', () => {})
-  proc.on('error', (e) => { l.err += e.message; l.done = true })
-  proc.on('close', () => (l.done = true))
-  const url = () => l.out.match(/https:\/\/\S+(?=\s)/)?.[0]
-  await until(() => url() || l.done, 20_000)
-  if (!url()) {
-    proc.kill()
-    throw new HttpError(502, `Claude sign-in did not start. ${l.err.trim().slice(0, 300)}`.trim())
-  }
-  return { url: url()! }
-}
-
-export async function claudeFinish(code: unknown): Promise<Connections> {
-  const l = current
-  if (!l || l.done) throw new HttpError(409, 'This sign-in has expired. Start again.')
-  if (typeof code !== 'string' || !code.trim() || /[\r\n]/.test(code.trim())) throw new HttpError(400, 'Paste the code from the Claude page.')
-  l.err = ''
-  l.proc.stdin!.write(code.trim() + '\n')
-  await until(() => l.done || l.err.includes('\n'), 45_000)
-  const s = await status()
-  if (!s.claude) throw new HttpError(400, l.err.trim().slice(0, 300) || 'Claude did not accept that code. Start again.')
-  l.proc.kill()
-  return s
+/** How to sign in on the server, in Claude Code's own program. TigerMilk never takes part in it: Anthropic doesn't let
+ *  other apps offer a Claude sign-in, or pass its codes along (SPEC §8.3). */
+function claudeLogin(): string {
+  // Docker names a container's host after its id. Its folder and service have other names on servers from before TigerMilk.
+  if (env.install === 'docker') return `sudo docker exec -it ${/^[0-9a-f]{12}$/.test(hostname()) ? hostname() : 'tigermilk-tigermilk-1'} claude auth login`
+  // A native install has the full path here: it isn't in every shell's PATH.
+  return `${env.claudeBin} auth login`
 }
 
 // ---------------------------------------------------------------- GitHub

@@ -115,6 +115,8 @@ done_message() {
   fi
   say "  Open  $URL"
   [ -z "$CODE" ] || say "  Code  $CODE"
+  # Signing in is between you and Claude Code: the page can't do it.
+  [ -z "$LOGIN" ] || { say ""; say "  Sign in to Claude, here on the server:"; say "    $LOGIN"; }
 }
 
 main_docker() {
@@ -177,6 +179,9 @@ YAML
   compose --progress quiet up -d --wait || { compose logs --tail 20 || true; die "TigerMilk did not start."; }
 
   CODE=$(compose exec -T "$NAME" cat /data/setup-code </dev/null 2>/dev/null || true)
+  LOGIN=""
+  compose exec -T "$NAME" claude auth status </dev/null >/dev/null 2>&1 ||
+    LOGIN="cd $DIR && sudo docker compose exec $NAME claude auth login"
   done_message
 }
 
@@ -330,6 +335,8 @@ main_native() {
   rm -rf "$HOME_DIR/app.old"
   URL=""
   CODE=$(cat "$HOME_DIR/data/setup-code" 2>/dev/null || true)
+  LOGIN=""
+  "$CLAUDE" auth status </dev/null >/dev/null 2>&1 || LOGIN="$CLAUDE auth login"
   done_message
   say "  Logs  journalctl --user -u $NAME -f"
 }

@@ -1,6 +1,6 @@
 // A fresh, locked server: welcome page, Claude, GitHub, a repository, then signing in again. Both sizes.
 import { test, expect } from '@playwright/test'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { addOrigin, makeRepo, startServer } from '../test/helpers.ts'
 import { startFakeGitHub } from '../test/fakes/fake-github.ts'
@@ -21,13 +21,15 @@ test('set up a fresh server from the browser', async ({ page }, info) => {
     await page.getByLabel('Setup code').fill(readFileSync(join(s.dataDir, 'setup-code'), 'utf8').trim())
     await page.getByRole('button', { name: 'Continue' }).click()
 
-    await page.getByRole('button', { name: 'Sign in to Claude' }).click()
-    await expect(page.getByRole('link', { name: /Open Claude sign-in/ })).toHaveAttribute('href', /^https:\/\/claude\.ai/)
-    await page.getByLabel('Code from Claude').fill('good#code')
+    await expect(page.getByText(/auth login$/)).toBeVisible()
+    await page.getByRole('button', { name: 'I have signed in' }).click()
+    await expect(page.getByText(/not signed in yet/)).toBeVisible()
     await shot('welcome-2')
     await expectNoSideScroll(page)
     if (isMobile(info)) await expectTapTargets(page)
-    await page.getByRole('region', { name: 'Claude' }).getByRole('button', { name: 'Connect' }).click()
+    writeFileSync(join(s.agentDir, 'logged-in'), '')
+    await page.getByRole('button', { name: 'I have signed in' }).click()
+    await expect(page.getByRole('region', { name: 'Claude' }).getByText('✓ Connected')).toBeVisible()
     await page.getByLabel('GitHub token').fill('github_pat_good')
     await page.getByRole('button', { name: 'Connect' }).click()
     await page.getByRole('button', { name: /me\/app/ }).click()

@@ -397,6 +397,7 @@ stateDiagram-v2
 The product is **single-user** (decided). The only person using the instance is the owner of the logged-in plan.
 
 - **Why:** Anthropic says third parties must not route other users' requests through a Pro/Max plan. A team sharing one person's plan can count as that, and the account can get blocked. One user on their own plan avoids this.
+- **Signing in happens outside TigerMilk**, with `claude auth login` in a terminal on the server. Anthropic doesn't let other apps offer a Claude sign-in or pass its codes along ([rules](https://code.claude.com/docs/en/legal-and-compliance), checked 23 December 2026), so the welcome page only shows the command and checks `claude auth status`.
 - **Still to watch:** heavy unattended use is less common than a person at a keyboard. We only use the official CLIs and never switch accounts to get around limits (§8.2). Re-check the current Anthropic and OpenAI terms before each release.
 - **Later (M4):** credentials sit behind one interface (`AgentCredentials`), so teams can be added with **per-user logins** or **API keys**, never one shared plan.
 
