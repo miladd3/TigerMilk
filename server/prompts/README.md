@@ -48,7 +48,6 @@ Rules:
 | File | Used for | Names |
 | --- | --- | --- |
 | [`discussion.md`](discussion.md) | Role of the agent | |
-| [`discussion-message.md`](discussion-message.md) | When your message stopped the agent | |
 | [`discussion-continue.md`](discussion-continue.md) | When it goes on after a limit or a restart | |
 | [`discussion-pr.md`](discussion-pr.md) | Drafting a pull request | **discussion**, files |
 | [`discussion-task.md`](discussion-task.md) | Drafting a task | **discussion**, files, base |

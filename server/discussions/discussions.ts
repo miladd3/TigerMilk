@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as claude from '../agents/claude-live.ts'
+import * as codex from '../agents/codex-live.ts'
 import * as connect from '../setup/connect.ts'
 import * as db from '../shared/db.ts'
 import * as git from '../shared/git.ts'
@@ -167,7 +168,7 @@ function saveCutOff(id: number) {
 
 // ---------------------------------------------------------------- talking
 
-type Note = 'discussion-message' | 'discussion-continue'
+type Note = 'discussion-continue'
 
 /** The talk so far, for an agent that has no memory of it. Pages are named, not repeated. */
 function transcript(list: MessageRow[], max = 30_000): string {
@@ -203,12 +204,13 @@ const modelFor = (r: Row, cfg: FactoryConfig) =>
 
 interface Turn {
   abort: AbortController
-  steered?: boolean
   started?: boolean
   /** The last message the agent has got. */
   upTo: number
 }
 const turns = new Map<number, Turn>()
+/** The agent stays open during the talk. */
+const talks = { claude, codex }
 
 async function ensureWorktree(id: number): Promise<string> {
   const r = row(id)
@@ -249,7 +251,7 @@ async function answer(id: number, note?: Note): Promise<void> {
         const own = prompts.read(repoPath).set
         me.upTo = p.upTo
         const began = Date.now()
-        const { tokens, costUsd, context } = await (r.agent === 'claude' ? (req: claude.LiveRequest) => claude.run(id, req) : providers.codex.run)({
+        const { tokens, costUsd, context } = await talks[r.agent].run(id, {
           cwd, persist: true, tools: r.task_id ? 'read' : 'discuss', system: prompts.text(own, r.task_id ? 'spec-chat' : 'discussion'),
           effort: r.effort ?? undefined,
           modelName: modelFor(r, cfg), prompt: p.prompt, resume: r.session_id ?? undefined, signal: me.abort.signal,
@@ -288,8 +290,7 @@ async function answer(id: number, note?: Note): Promise<void> {
     if (!mine()) return
     saveCutOff(id)
     const r = row(id)
-    if (me.steered) again = 'discussion-message'
-    else if (e instanceof LimitError) {
+    if (e instanceof LimitError) {
       const until = me.started ? usage.pause(r.agent, e.resetAt) : (e.resetAt ?? Date.now() + env.limitBackoffMs)
       patch(id, { status: 'waiting_limit', limit_until: until })
       resumeAt(id, until)
@@ -356,7 +357,7 @@ function checkModel(input: { model?: unknown; effort?: unknown }): Pick<Row, 'mo
   return picked
 }
 
-/** Claude switches at once, also while it answers; codex from the next answer on. */
+/** Claude switches at once, also while it answers; Codex from the next message on. */
 export async function setModel(id: number, input: { model?: unknown; effort?: unknown }): Promise<Discussion> {
   patch(id, checkModel(input))
   const cfg = await repos.config(repos.byId(row(id).repo_id).path)
@@ -415,19 +416,16 @@ function notSpecChat(id: number) {
   if (row(id).task_id) throw new HttpError(409, 'this is the chat about a spec: approve the spec instead')
 }
 
-/** Say something. While Claude answers, it reads this between two steps; codex is stopped and goes on with it in mind. */
+/** Say something. While the agent answers, it reads this between two steps. */
 export async function send(id: number, input: unknown, images?: unknown): Promise<Discussion> {
   const text = checkText(input) + await saveImages(id, images)
   if (busy.has(id)) throw new HttpError(409, 'wait until the pull request is ready')
   const r = row(id)
   const msg = add(id, 'you', text)
   const turn = turns.get(id)
-  if (turn?.started && r.agent === 'claude') {
+  if (turn?.started) {
     // When the reply just ended, answer() finds the message and starts the next one.
-    if (claude.steer(id, text)) turn.upTo = msg
-  } else if (turn?.started) {
-    turn.steered = true
-    turn.abort.abort()
+    if (talks[r.agent].steer(id, text)) turn.upTo = msg
   } else if (!turn && r.status !== 'waiting_limit') void answer(id)
   return toDiscussion(row(id))
 }
@@ -617,7 +615,7 @@ export async function remove(id: number) {
   await exclusive(id, async () => {
     turns.get(id)?.abort.abort()
     turns.delete(id)
-    claude.close(id)
+    talks[r.agent].close(id)
     limitResets.clear(id)
     await stopChecks(id)
     endLive(id)

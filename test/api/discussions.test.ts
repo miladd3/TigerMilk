@@ -118,24 +118,34 @@ test('codex answers too, and keeps its session', async () => {
   assert.ok(b.resume)
 })
 
-test('a message redirects codex; stop ends it', async () => {
+test('Codex stays open: a message, another model and a stop need no restart', async () => {
   const { s, repoId } = await setup()
-  s.script([{ kind: 'discuss', nth: 1, sleepMs: 8000 }, { kind: 'discuss', nth: 3, sleepMs: 8000 }])
-  const { id } = await start(s, repoId, 'Look into retries', 'codex')
-  await waitFor(() => talk(s).length === 1)
+  s.script([{ kind: 'discuss', nth: 4, sleepMs: 8000 }])
+  const { id } = await start(s, repoId, 'Look into retries [fake:slow]', 'codex')
+  await until(s, id, (d) => d.live.text)
   await say(s, id, 'Only for refunds')
   let d = await until(s, id, (x) => x.status === 'idle')
-  assert.equal(talk(s).length, 2)
-  assert.ok(talk(s)[1].resume)
-  assert.match(talk(s)[1].prompt, /stopped you to send a message[\s\S]*Look into retries\n\nOnly for refunds/)
+  assert.deepEqual(talk(s).map((c) => c.prompt.trim()), ['Look into retries [fake:slow]', 'Only for refunds'], 'nothing is said twice')
+  assert.deepEqual(d.messages.map((m) => m.role), ['you', 'you', 'agent', 'tool', 'agent'])
+  assert.equal(textOf(d, 2), 'Let me look at', 'what it had written stays')
+
+  await s.api('PATCH', `/api/discussions/${id}`, { model: 'gpt-y', effort: 'high' })
+  await say(s, id, 'And timeouts?')
+  await idle(s, id, 3)
+  const { args } = talk(s)[2]
+  assert.deepEqual([args[args.indexOf('--model') + 1], args[args.indexOf('--effort') + 1]], ['gpt-y', 'high'])
 
   await say(s, id, 'More')
-  await waitFor(() => talk(s).length === 3)
+  await waitFor(() => talk(s).length === 4)
+  await say(s, id, 'Wait')
   await s.api('POST', `/api/discussions/${id}/stop`)
   d = await get(s, id)
-  assert.equal(d.status, 'idle')
-  assert.equal(textOf(d, -1), 'You stopped the agent')
+  assert.deepEqual([d.status, textOf(d, -1)], ['idle', 'You stopped the agent'])
   assert.equal((await s.raw('POST', `/api/discussions/${id}/continue`)).status, 409)
+  await say(s, id, 'Last')
+  await idle(s, id, 4)
+  assert.equal(talk(s).at(-1).prompt.trim(), 'Last')
+  assert.equal(new Set(talk(s).map((c) => c.parent)).size, 1, 'one app-server all along')
 })
 
 test('Claude stays open: a message, another model and a stop need no restart', async () => {
@@ -178,6 +188,17 @@ test('Claude asks you to choose; the answer is your next message', async () => {
   const { id } = await start(s, repoId, 'Ask me first')
   const d = await idle(s, id, 2)
   const asked = readQuestions(textOf(d, 1))!
+  assert.deepEqual([asked[0].question, asked[0].options.map((o) => o.label)], ['How long may a retry wait?', ['Short', 'Long']])
+  await say(s, id, 'Short')
+  await idle(s, id, 3)
+  assert.equal(talk(s).at(-1).prompt.trim(), 'Short')
+})
+
+test('Codex asks you to choose too', async () => {
+  const { s, repoId } = await setup()
+  const { id } = await start(s, repoId, 'Ask me first', 'codex')
+  const d = await idle(s, id, 2)
+  const asked = readQuestions(d.messages.filter((m) => m.role === 'agent').map((m) => (m.parts[0].kind === 'text' ? m.parts[0].text : ''))[0])!
   assert.deepEqual([asked[0].question, asked[0].options.map((o) => o.label)], ['How long may a retry wait?', ['Short', 'Long']])
   await say(s, id, 'Short')
   await idle(s, id, 3)
