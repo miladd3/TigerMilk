@@ -24,11 +24,11 @@ export interface Step {
   sleepMs?: number
 }
 
-/** What the calls of a session took so far. Like the real CLI's, it goes on after --resume, and it alone counts helpers. */
-function usageOf(session: string | undefined, helpers = 0) {
+/** What the calls of a session took so far. Like the real CLI's, it goes on after --resume, and it alone counts subagents. */
+function usageOf(session: string | undefined, subagents = 0) {
   const file = join(process.env.FAKE_AGENT_DIR ?? '/tmp/fake-agent', 'calls.jsonl')
   const calls = existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter((l) => l && JSON.parse(l).session === session).length : 0
-  return { total_cost_usd: 0.01 * calls, modelUsage: { fake: { contextWindow: 200_000, inputTokens: 100 * calls + 1000 * helpers, outputTokens: 50 * calls } } }
+  return { total_cost_usd: 0.01 * calls, modelUsage: { fake: { contextWindow: 200_000, inputTokens: 100 * calls + 1000 * subagents, outputTokens: 50 * calls } } }
 }
 
 const args = process.argv.slice(2)
@@ -172,16 +172,16 @@ function stream(s: string) {
 }
 if (kind === 'discuss' && step.sleepMs) stream('Let me look at')
 
-// "use helpers": two of them, at work until the wait is over.
-const helpers = kind === 'discuss' && /use helpers/i.test(prompt) && args[args.indexOf('--tools') + 1].includes('Agent') ? ['Find the retry code', 'Find its tests'] : []
-helpers.forEach((description, i) => {
-  out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `h${i}`, name: 'Agent', input: { description, prompt: description, subagent_type: 'helper' } }] }, parent_tool_use_id: null, session_id: session })
+// "use subagents": two of them, at work until the wait is over.
+const subagents = kind === 'discuss' && /use subagents/i.test(prompt) && args[args.indexOf('--tools') + 1].includes('Agent') ? ['Find the retry code', 'Find its tests'] : []
+subagents.forEach((description, i) => {
+  out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `h${i}`, name: 'Agent', input: { description, prompt: description, subagent_type: 'subagent' } }] }, parent_tool_use_id: null, session_id: session })
   out({ type: 'system', subtype: 'task_started', task_type: 'local_agent', tool_use_id: `h${i}`, description, session_id: session })
   out({ type: 'assistant', message: { content: [{ type: 'text', text: 'Only Claude hears this.' }, { type: 'tool_use', name: 'Grep', input: { pattern: i ? 'charge.test' : 'retry' } }] }, parent_tool_use_id: `h${i}`, session_id: session })
 })
 
 if (step.sleepMs) await new Promise((r) => setTimeout(r, step.sleepMs))
-helpers.forEach((_, i) => out({ type: 'system', subtype: 'task_notification', tool_use_id: `h${i}`, status: i ? 'failed' : 'completed', summary: i ? 'Ran out of time.' : 'It is in `src/billing/retry.ts:5`.', session_id: session }))
+subagents.forEach((_, i) => out({ type: 'system', subtype: 'task_notification', tool_use_id: `h${i}`, status: i ? 'failed' : 'completed', summary: i ? 'Ran out of time.' : 'It is in `src/billing/retry.ts:5`.', session_id: session }))
 
 if (step.action === 'limit') {
   const reset = step.resetInMs !== undefined ? Math.ceil((Date.now() + step.resetInMs) / 1000) : undefined
@@ -332,7 +332,7 @@ if (step.output !== undefined) data = step.output
 if (data !== undefined) text = JSON.stringify(data)
 out({ type: 'assistant', message: { model: 'fake', content: [{ type: 'text', text }], usage: { input_tokens: 100, cache_read_input_tokens: 7900, output_tokens: 1 } }, session_id: session })
 out({ type: 'result', subtype: 'success', is_error: false, result: text, structured_output: data, session_id: session,
-  usage: { input_tokens: 100, output_tokens: 50 }, ...usageOf(session, helpers.length) })
+  usage: { input_tokens: 100, output_tokens: 50 }, ...usageOf(session, subagents.length) })
 if (step.action === 'linger') {
   const child = spawn('sleep', ['600'], { stdio: ['ignore', 'inherit', 'inherit'] })
   writeFileSync(join(dir, 'linger.pid'), `${process.pid} ${child.pid}`)

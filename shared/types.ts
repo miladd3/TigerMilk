@@ -50,9 +50,9 @@ export interface TigerMilkConfig {
   /** Files of the repo that go along with the role of every agent, like CLAUDE.md. */
   instructions: string[]
   /** What Claude may use, by the kind of work. */
-  tools: { read: string[]; edit: string[]; discuss: string[]; helper: string[] }
-  /** helpers: how many may work at once; 0 = none. */
-  discussions: { helpers: number }
+  tools: { read: string[]; edit: string[]; discuss: string[]; subagent: string[] }
+  /** subagents: how many may work at once; 0 = none. */
+  discussions: { subagents: number }
   steps: PipelineStep[]
   skip: SkippableStage[]
   spec: { format: SpecFormat }
@@ -604,7 +604,7 @@ export interface Question {
 }
 
 /** An agent that Claude started to look into one thing. It only reads. */
-export interface Helper {
+export interface Subagent {
   title: string
   state: 'running' | 'completed' | 'failed' | 'stopped'
   steps: string[]
@@ -616,9 +616,9 @@ export interface DiscussionMessage {
   id: number
   at: string
   /** tool = one step ("Read src/a.ts"); note = something TigerMilk did or saw. */
-  role: 'you' | 'agent' | 'tool' | 'helper' | 'note' | 'error'
+  role: 'you' | 'agent' | 'tool' | 'subagent' | 'note' | 'error'
   parts: ReplyPart[]
-  helper?: Helper
+  subagent?: Subagent
   /** On the last message of a finished reply. */
   work?: { ms: number; tokens: number }
 }

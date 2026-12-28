@@ -14,7 +14,7 @@ Rules:
 - A file with a mistake is not used. Settings shows what is wrong, and no task starts until it is fixed.
 - TigerMilk reads the files in the repo's main checkout, committed or not. An agent that edits them in its task changes nothing about that task, and the review always marks them important.
 - A task keeps the prompts it started with. **Retry** on a failed task takes the current ones.
-- To add your own rules to every agent at once, you don't need a prompt: name the file in `tigermilk.yaml`, like `instructions: [CLAUDE.md]`. It is put after the role of each agent, helpers and Ask included. The explanations on the review page don't get it.
+- To add your own rules to every agent at once, you don't need a prompt: name the file in `tigermilk.yaml`, like `instructions: [CLAUDE.md]`. It is put after the role of each agent, subagents and Ask included. The explanations on the review page don't get it.
 - The answer format is fixed, because TigerMilk's code reads the answers. You can see it, with the exact text that was sent, under **Log** on each run of a task. The `claude` and `codex` programs add instructions of their own, which TigerMilk can't see.
 
 ## The pipeline
@@ -50,8 +50,8 @@ Rules:
 | --- | --- | --- |
 | [`discussion.md`](discussion.md) | Role of the agent | |
 | [`discussion-continue.md`](discussion-continue.md) | When it goes on after a limit or a restart | |
-| [`helper-when.md`](helper-when.md) | Tells Claude when to start helpers | |
-| [`helper.md`](helper.md) | Role of a helper | |
+| [`subagent-when.md`](subagent-when.md) | Tells Claude when to start subagents | |
+| [`subagent.md`](subagent.md) | Role of a subagent | |
 | [`discussion-pr.md`](discussion-pr.md) | Drafting a pull request | **discussion**, files |
 | [`discussion-task.md`](discussion-task.md) | Drafting a task | **discussion**, files, base |
 

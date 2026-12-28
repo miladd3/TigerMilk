@@ -38,7 +38,7 @@ import { splitHtml, pageTitle } from '../../shared/html.ts'
 import { readQuestions, writeQuestions } from '../../shared/questions.ts'
 import type {
   Decision, Discussion, DiscussionChecks, DiscussionDetail, DiscussionMessage, DiscussionStatus, TigerMilkConfig, HandoffDraft,
-  Helper, ProviderName, Repo, Task, TaskState,
+  Subagent, ProviderName, Repo, Task, TaskState,
 } from '../../shared/types.ts'
 
 // ---------------------------------------------------------------- rows
@@ -132,8 +132,8 @@ export async function detail(id: number): Promise<DiscussionDetail> {
     used: works.length ? { ...works.at(-1)!, tokens: works.reduce((n, w) => n + w.tokens, 0) } : undefined,
     messages: said.map((m) => ({
       id: m.id, work: m.work, at: m.at, role: m.role,
-      parts: m.role === 'agent' ? htmlcard.parts(m.id, m.text) : m.role === 'helper' ? [] : [{ kind: 'text', text: m.text }],
-      helper: m.role === 'helper' ? JSON.parse(m.text) as Helper : undefined,
+      parts: m.role === 'agent' ? htmlcard.parts(m.id, m.text) : m.role === 'subagent' ? [] : [{ kind: 'text', text: m.text }],
+      subagent: m.role === 'subagent' ? JSON.parse(m.text) as Subagent : undefined,
     })),
     live: { block: l?.block ?? 0, text: l?.text ?? '' },
     changes: r.worktree && existsSync(r.worktree) ? await git.worktreeChanges(r.worktree, r.base) : [],
@@ -248,16 +248,16 @@ async function ensureWorktree(id: number): Promise<string> {
   return dir
 }
 
-/** Helpers that were at work when a reply, or TigerMilk, ended. */
-const stopHelpers = (id: number) =>
-  db.run("UPDATE discussion_messages SET text = json_set(text, '$.state', 'stopped') WHERE discussion_id = ? AND role = 'helper' AND json_extract(text, '$.state') = 'running'", id)
+/** Subagents that were at work when a reply, or TigerMilk, ended. */
+const stopSubagents = (id: number) =>
+  db.run("UPDATE discussion_messages SET text = json_set(text, '$.state', 'stopped') WHERE discussion_id = ? AND role = 'subagent' AND json_extract(text, '$.state') = 'running'", id)
 
 /** Let the agent answer every open message. Never throws: problems end up in the discussion. */
 async function answer(id: number, note?: Note): Promise<void> {
   const me: Turn = { abort: new AbortController(), upTo: 0 }
   turns.set(id, me)
   const mine = () => turns.get(id) === me
-  const helpers = new Map<string, { msg: number; helper: Helper }>()
+  const subagents = new Map<string, { msg: number; subagent: Subagent }>()
   let again: Note | true | undefined
   patch(id, { status: 'running', limit_until: null })
   try {
@@ -280,21 +280,21 @@ async function answer(id: number, note?: Note): Promise<void> {
         const began = Date.now()
         const { tokens, costUsd, context } = await talks[r.agent].run(id, {
           cwd, persist: true, tools, toolNames: cfg.tools[tools], system: prompts.withInstructions(own, prompts.text(own, r.task_id ? 'spec-chat' : 'discussion')),
-          helpers: r.task_id || !cfg.discussions.helpers ? undefined : {
-            description: prompts.text(own, 'helper-when'), prompt: prompts.withInstructions(own, prompts.text(own, 'helper')),
-            tools: cfg.tools.helper, max: cfg.discussions.helpers,
+          subagents: r.task_id || !cfg.discussions.subagents ? undefined : {
+            description: prompts.text(own, 'subagent-when'), prompt: prompts.withInstructions(own, prompts.text(own, 'subagent')),
+            tools: cfg.tools.subagent, max: cfg.discussions.subagents,
           },
           ...choiceFor(r, cfg), prompt: p.prompt, resume: r.session_id ?? undefined, signal: me.abort.signal,
           onSession: (s) => { if (mine()) db.run('UPDATE discussions SET session_id = ? WHERE id = ?', s, id) },
           // A question about a spec is asked in words: that chat only answers.
           onAsk: r.task_id ? undefined : (q) => { if (mine()) add(id, 'agent', writeQuestions(q)) },
-          onHelper: r.task_id ? undefined : (key, { step, ...news }) => {
+          onSubagent: r.task_id ? undefined : (key, { step, ...news }) => {
             if (!mine()) return
-            const known = helpers.get(key)
-            const helper: Helper = { title: 'Helper', state: 'running', steps: [], ...known?.helper, ...news }
-            if (step) helper.steps = [...helper.steps, step.replaceAll(`${cwd}/`, '')]
-            const text = JSON.stringify(helper)
-            helpers.set(key, { helper, msg: known?.msg ?? add(id, 'helper', text) })
+            const known = subagents.get(key)
+            const subagent: Subagent = { title: 'Subagent', state: 'running', steps: [], ...known?.subagent, ...news }
+            if (step) subagent.steps = [...subagent.steps, step.replaceAll(`${cwd}/`, '')]
+            const text = JSON.stringify(subagent)
+            subagents.set(key, { subagent, msg: known?.msg ?? add(id, 'subagent', text) })
             if (!known) return
             db.run('UPDATE discussion_messages SET text = ? WHERE id = ?', text, known.msg)
             changed(id)
@@ -334,7 +334,7 @@ async function answer(id: number, note?: Note): Promise<void> {
     }
   } finally {
     if (mine()) {
-      stopHelpers(id)
+      stopSubagents(id)
       endLive(id)
       turns.delete(id)
     }
@@ -470,7 +470,7 @@ export function stop(id: number): Discussion {
   limitResets.clear(id)
   turn?.abort.abort()
   saveCutOff(id)
-  stopHelpers(id)
+  stopSubagents(id)
   // News it was not told yet is kept for the next message.
   db.run("UPDATE discussion_messages SET answered = 1 WHERE discussion_id = ? AND (role = 'you' OR id <= ?)", id, turn?.upTo ?? 0)
   add(id, 'note', 'You stopped the agent')
@@ -674,7 +674,7 @@ export async function remove(id: number) {
 /** After a restart: answers that were cut off wait for a click, limit pauses go on by themselves. */
 export function recover() {
   for (const r of db.all<Row>('SELECT * FROM discussions')) {
-    stopHelpers(r.id)
+    stopSubagents(r.id)
     if (r.status === 'running') patch(r.id, { status: 'interrupted' })
     if (r.status === 'waiting_limit') resumeAt(r.id, r.limit_until ?? 0)
     if (r.checks && JSON.parse(r.checks).status === 'running') patch(r.id, { checks: JSON.stringify({ status: 'stopped', results: [] }) })

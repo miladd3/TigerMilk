@@ -231,7 +231,7 @@ A place to talk to an agent (`claude` or `codex`) about a repository without sta
 - Each discussion has one agent session and its own git worktree and branch. The agent can read, run and change code there, and look things up on the web. It never commits or pushes.
 - Replies show while they are written. The agent stays open during the talk: it reads a message you send meanwhile, and a stop needs no restart. Another model counts at Claude's next step, and from your next message on for Codex. After 10 quiet minutes the agent closes, and your next message continues the session.
 - The agent can ask you to choose between options. Click one or answer in your own words. Older Codex models and the chat about a spec ask in plain text. At the plan limit a discussion waits and goes on like a task (§8.2).
-- Claude can start helpers for separate questions, at most 4 at once (`discussions.helpers`). They only read files and the web; Claude itself makes every change. The chat lists what each one is doing and what it reported, and Stop ends them too. A message you send meanwhile is read when they are done. The chat about a spec has no helpers, and neither has Codex: its helpers could write.
+- Claude can start subagents for separate questions, at most 4 at once (`discussions.subagents`). They only read files and the web; Claude itself makes every change. The chat lists what each one is doing and what it reported, and Stop ends them too. A message you send meanwhile is read when they are done. The chat about a spec has no subagents, and neither has Codex: its subagents could write.
 - You pick the model and the effort, also between replies. The list, with exact versions, comes from the agent's own CLI.
 - Each finished reply says how long it took and its tokens. Under the message box: how full the context is, the tokens, and the CLI's cost estimate. A number the CLI doesn't report is left out. Stopped replies are not counted.
 - You can paste or attach images. They are saved in the worktree, in a folder git ignores, and the agent gets their paths.
@@ -325,10 +325,10 @@ agents:
 
 instructions: [CLAUDE.md]              # files every agent gets after its role
 
-tools:                                 # what Claude may use (read, edit, discuss, helper)
-  read: [Read, Grep, Glob, WebFetch]   # read and helper: nothing that writes or runs commands
+tools:                                 # what Claude may use (read, edit, discuss, subagent)
+  read: [Read, Grep, Glob, WebFetch]   # read and subagent: nothing that writes or runs commands
 
-discussions: { helpers: 4 }            # 0 = none
+discussions: { subagents: 4 }            # 0 = none
 verify: { commands: [npm test], timeout: 10m }
 git: { merge_method: squash }          # merge | squash | rebase, on GitHub
 

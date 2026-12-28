@@ -85,7 +85,7 @@ Everything is a file. Without any of them, TigerMilk uses its defaults.
 
 | To change | Edit | Counts from |
 | --- | --- | --- |
-| How TigerMilk works on a repository: agents, models, effort, your instructions, tools, helpers, limits, gates, checks, own steps, merging | `tigermilk.yaml` in that repository | the next task or message |
+| How TigerMilk works on a repository: agents, models, effort, your instructions, tools, subagents, limits, gates, checks, own steps, merging | `tigermilk.yaml` in that repository | the next task or message |
 | The words agents get, and the texts of commits and pull requests | `.tigermilk/prompts/` in that repository | the next task or message |
 | The server: how much runs at once, waiting times, notifications, default models | the server's settings file | a restart |
 

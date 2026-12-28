@@ -90,22 +90,22 @@ test('a website is zoomed out in its card, and works like in a browser', async (
   }
 })
 
-test('helpers show what they do', async ({ page }, info) => {
+test('subagents show what they do', async ({ page }, info) => {
   await addRepoAndPick(page, fixture(info).chat)
   await page.goto('/discussions')
   await page.getByLabel('Repository').selectOption({ label: `chat-${info.project.name}` })
-  await page.getByLabel('Start a discussion').fill('Use helpers to look into retries [fake:slow]')
+  await page.getByLabel('Start a discussion').fill('Use subagents to look into retries [fake:slow]')
   await page.getByRole('button', { name: 'Start', exact: true }).click()
-  const helpers = page.getByRole('list', { name: 'Helpers' })
-  await expect(helpers.getByText('Grep retry').first()).toBeVisible()
-  await expect(helpers.locator('summary')).toHaveCount(2)
+  const subagents = page.getByRole('list', { name: 'Subagents' })
+  await expect(subagents.getByText('Grep retry').first()).toBeVisible()
+  await expect(subagents.locator('summary')).toHaveCount(2)
   await expectNoSideScroll(page)
   if (isMobile(info)) await expectTapTargets(page)
 
-  await helpers.getByText('Find the retry code').click()
-  await expect(helpers.locator('summary').first()).toContainText('Done', { timeout: 10_000 })
-  await expect(helpers.locator('summary').last()).toContainText('Failed')
-  await expect(helpers.getByText('It is in src/billing/retry.ts:5.')).toBeVisible()
+  await subagents.getByText('Find the retry code').click()
+  await expect(subagents.locator('summary').first()).toContainText('Done', { timeout: 10_000 })
+  await expect(subagents.locator('summary').last()).toContainText('Failed')
+  await expect(subagents.getByText('It is in src/billing/retry.ts:5.')).toBeVisible()
   await expectNoSideScroll(page)
 })
 

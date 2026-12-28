@@ -72,14 +72,14 @@ git:
 #   timeout: 2m            # how long it may take to start
 
 # discussions:
-#   helpers: 4               # how many helpers may read along at once; 0 = none
+#   subagents: 4             # how many subagents may read along at once; 0 = none
 
 # What Claude may use. Codex has a sandbox of its own instead.
 # tools:
 #   read: [Read, Grep, Glob]                       # spec, AI review, Ask, steps that read
 #   edit: [Read, Grep, Glob, Edit, Write, Bash]    # writing the code, steps that edit
 #   discuss: [Read, Grep, Glob, Edit, Write, Bash, WebSearch, WebFetch]
-#   helper: [Read, Grep, Glob, WebSearch, WebFetch]
+#   subagent: [Read, Grep, Glob, WebSearch, WebFetch]
 
 # The words agents get, and the texts of commits and pull requests, are files too:
 # https://github.com/miladd3/tigermilk/blob/main/server/prompts/README.md
@@ -96,8 +96,8 @@ function defaults(): TigerMilkConfig {
     models: {},
     efforts: {},
     instructions: [],
-    tools: { read: TOOLS.read, edit: TOOLS.edit, discuss: TOOLS.discuss, helper: TOOLS.helper },
-    discussions: { helpers: 4 },
+    tools: { read: TOOLS.read, edit: TOOLS.edit, discuss: TOOLS.discuss, subagent: TOOLS.subagent },
+    discussions: { subagents: 4 },
     steps: [],
     skip: [],
     spec: { format: 'html' },
@@ -262,13 +262,13 @@ export function validate(raw: unknown): { config: TigerMilkConfig; problems: str
   cfg.instructions = list(r.instructions, 'instructions', problems,
     (p) => !!p && !p.startsWith('/') && !p.split('/').includes('..'), 'a list of files in this repo, like [CLAUDE.md]')?.map((p) => p.replace(/^(\.\/)+/, '')) ?? []
   const t = section('tools', Object.keys(cfg.tools))
-  for (const k of ['read', 'edit', 'discuss', 'helper'] as const) {
+  for (const k of ['read', 'edit', 'discuss', 'subagent'] as const) {
     // What only reads must stay unable to write: its changes would reach nobody's review.
-    const allowed = k === 'read' || k === 'helper' ? SAFE_TOOLS : ALL_TOOLS
+    const allowed = k === 'read' || k === 'subagent' ? SAFE_TOOLS : ALL_TOOLS
     cfg.tools[k] = list(t[k], `tools.${k}`, problems, (x) => allowed.includes(x), `a list with any of ${allowed.join(', ')}`) ?? cfg.tools[k]
   }
-  const d = section('discussions', ['helpers'])
-  cfg.discussions.helpers = num(d.helpers, 'discussions.helpers', problems, 0, 16) ?? cfg.discussions.helpers
+  const d = section('discussions', ['subagents'])
+  cfg.discussions.subagents = num(d.subagents, 'discussions.subagents', problems, 0, 16) ?? cfg.discussions.subagents
 
   cfg.steps = steps(r.steps, problems)
   if (r.skip !== undefined && r.skip !== null) {

@@ -38,8 +38,8 @@ export const PROMPTS = {
   // discussions
   discussion: { needs: [] },
   'discussion-continue': { needs: [] },
-  'helper-when': { needs: [] },
-  helper: { needs: [] },
+  'subagent-when': { needs: [] },
+  subagent: { needs: [] },
   'discussion-pr': { needs: ['discussion'], may: ['files'] },
   'discussion-task': { needs: ['discussion'], may: ['files', 'base'] },
   // what TigerMilk writes itself
