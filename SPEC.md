@@ -328,7 +328,7 @@ instructions: [CLAUDE.md]              # files every agent gets after its role
 tools:                                 # what Claude may use (read, edit, discuss, subagent)
   read: [Read, Grep, Glob, WebFetch]   # read and subagent: nothing that writes or runs commands
 
-discussions: { subagents: 4 }            # 0 = none
+discussions: { subagents: 4 }          # 0 = none
 verify: { commands: [npm test], timeout: 10m }
 git: { merge_method: squash }          # merge | squash | rebase, on GitHub
 
