@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { addOrigin, git, makeRepo, startServer, waitFor, writeFiles, type TestServer } from '../helpers.ts'
 import { startFakeGitHub } from '../fakes/fake-github.ts'
 import { readQuestions } from '../../shared/questions.ts'
@@ -212,23 +213,40 @@ test('Codex asks you to choose too', async () => {
   assert.equal(await asking(s), false)
 })
 
-test('Claude starts helpers that only read; the chat shows what each one does', async () => {
+test('Claude starts subagents that only read; the chat shows what each one does', async () => {
   const { s, repoId } = await setup()
   s.script([{ kind: 'discuss', nth: 1, sleepMs: 1000 }, { kind: 'discuss', nth: 2, sleepMs: 8000 }])
-  const { id } = await start(s, repoId, 'Use helpers to look into retries')
-  const helpers = (d: DiscussionDetail) => d.messages.flatMap((m) => m.helper ?? [])
+  const { id } = await start(s, repoId, 'Use subagents to look into retries')
+  const subagents = (d: DiscussionDetail) => d.messages.flatMap((m) => m.subagent ?? [])
   const at = (steps: string[], state: string, report?: string) => ({ state, steps, ...(report && { report }) })
-  let d = await until(s, id, (x) => helpers(x).filter((h) => h.steps.length).length === 2)
-  assert.deepEqual(helpers(d), [{ title: 'Find the retry code', ...at(['Grep retry'], 'running') }, { title: 'Find its tests', ...at(['Grep charge.test'], 'running') }])
+  let d = await until(s, id, (x) => subagents(x).filter((h) => h.steps.length).length === 2)
+  assert.deepEqual(subagents(d), [{ title: 'Find the retry code', ...at(['Grep retry'], 'running') }, { title: 'Find its tests', ...at(['Grep charge.test'], 'running') }])
   d = await idle(s, id)
-  assert.deepEqual(helpers(d).map((h) => [h.state, h.report]), [['completed', 'It is in `src/billing/retry.ts:5`.'], ['failed', 'Ran out of time.']])
-  assert.deepEqual(d.messages.map((m) => m.role), ['you', 'helper', 'helper', 'agent'], 'their own talk stays out of the chat')
+  assert.deepEqual(subagents(d).map((h) => [h.state, h.report]), [['completed', 'It is in `src/billing/retry.ts:5`.'], ['failed', 'Ran out of time.']])
+  assert.deepEqual(d.messages.map((m) => m.role), ['you', 'subagent', 'subagent', 'agent'], 'their own talk stays out of the chat')
   assert.equal(d.used!.tokens, 2150, 'their tokens count')
 
-  await say(s, id, 'Use helpers again')
-  await until(s, id, (x) => helpers(x).length === 4)
+  await say(s, id, 'Use subagents again')
+  await until(s, id, (x) => subagents(x).length === 4)
   await s.api('POST', `/api/discussions/${id}/stop`)
-  assert.deepEqual(helpers(await get(s, id)).slice(2).map((h) => h.state), ['stopped', 'stopped'])
+  assert.deepEqual(subagents(await get(s, id)).slice(2).map((h) => h.state), ['stopped', 'stopped'])
+})
+
+test('subagents saved under their old role are still shown after a start', async () => {
+  const { s, repoId } = await setup()
+  const { id } = await start(s, repoId, 'Use subagents to look into retries')
+  const before = (await idle(s, id)).messages
+  await s.stop()
+  const file = join(s.dataDir, 'tigermilk.db')
+  const old = new DatabaseSync(file)
+  old.exec("UPDATE discussion_messages SET role = 'helper' WHERE role = 'subagent'")
+  old.close()
+  for (let n = 0; n < 2; n++) {
+    const again = await startServer({ TIGERMILK_DATA_DIR: s.dataDir })
+    servers.push(again)
+    assert.deepEqual((await get(again, id)).messages, before)
+    await again.stop()
+  }
 })
 
 test('shows what the replies took, and answers with the picked model', async () => {
@@ -426,7 +444,7 @@ test('make a task: it runs in the pipeline and remembers where it came from', as
   assert.equal((await s.api<TaskDetail>('GET', `/api/tasks/${t.id}`)).discussionId, undefined)
 })
 
-test('tigermilk.yaml sets the agent, model, effort, tools and helpers of a discussion; an edit counts from the next message', async () => {
+test('tigermilk.yaml sets the agent, model, effort, tools and subagents of a discussion; an edit counts from the next message', async () => {
   const { s, repo, repoId } = await setup({ files: { 'CLAUDE.md': 'We use Vue.\n' } })
   const file = (rest: string) => writeFiles(repo, { 'tigermilk.yaml': `version: 1\ngit: { host: none }\n${rest}` })
   file('agents: { default: codex, discussion: { use: claude, model: opus, effort: high } }\ntools: { discuss: [Read, Grep] }')
@@ -439,7 +457,7 @@ test('tigermilk.yaml sets the agent, model, effort, tools and helpers of a discu
   const flag = (i: number, name: string) => { const a: string[] = talk(s)[i].args; return a[a.indexOf(name) + 1] }
   assert.deepEqual(['--model', '--effort', '--tools'].map((n) => flag(0, n).replace(',AskUserQuestion', '')), ['opus', 'high', 'Read,Grep,Agent'])
 
-  file('agents: { default: claude }\ninstructions: [CLAUDE.md]\ndiscussions: { helpers: 0 }')
+  file('agents: { default: claude }\ninstructions: [CLAUDE.md]\ndiscussions: { subagents: 0 }')
   await say(s, d.id, 'And now?')
   await idle(s, d.id, 2)
   assert.match(flag(1, '--append-system-prompt'), /We use Vue\.$/)

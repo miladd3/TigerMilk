@@ -56,7 +56,7 @@ function describeTool(name: string, input: Record<string, any>): string {
   return `${name} ${String(target).slice(0, 200)}`.trim()
 }
 
-/** Tokens of the whole session so far, helpers included. */
+/** Tokens of the whole session so far, subagents included. */
 export const spent = (result: Record<string, any>): number =>
   Object.values<any>(result.modelUsage ?? {}).reduce((n, u) => n + (u.inputTokens ?? 0) + (u.outputTokens ?? 0) + (u.cacheCreationInputTokens ?? 0), 0)
 
@@ -94,11 +94,11 @@ export function readAnswer<T>(req: AgentRequest, report: UsageReporter, before?:
         const d = ev.event?.delta
         if (!ev.parent_tool_use_id && d?.type === 'text_delta' && d.text) req.onDelta?.(d.text)
       } else if (ev.type === 'system' && ev.subtype === 'task_started' && ev.task_type === 'local_agent') {
-        req.onHelper?.(ev.tool_use_id, { title: ev.description, state: 'running' })
+        req.onSubagent?.(ev.tool_use_id, { title: ev.description, state: 'running' })
       } else if (ev.type === 'system' && ev.subtype === 'task_notification') {
-        req.onHelper?.(ev.tool_use_id, { state: ev.status, report: ev.status === 'stopped' ? undefined : ev.summary })
+        req.onSubagent?.(ev.tool_use_id, { state: ev.status, report: ev.status === 'stopped' ? undefined : ev.summary })
       } else if (ev.type === 'assistant' && ev.parent_tool_use_id) {
-        for (const c of ev.message?.content ?? []) if (c.type === 'tool_use') req.onHelper?.(ev.parent_tool_use_id, { step: describeTool(c.name, c.input ?? {}) })
+        for (const c of ev.message?.content ?? []) if (c.type === 'tool_use') req.onSubagent?.(ev.parent_tool_use_id, { step: describeTool(c.name, c.input ?? {}) })
       } else if (ev.type === 'assistant') {
         if (ev.message?.usage) last = ev.message
         for (const c of ev.message?.content ?? []) {

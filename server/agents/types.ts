@@ -1,5 +1,5 @@
 // What the rest of the server knows about agents. Providers wrap the official CLIs (SPEC §8.1).
-import type { AgentModel, Helper, ProviderName, Question } from '../../shared/types.ts'
+import type { AgentModel, Subagent, ProviderName, Question } from '../../shared/types.ts'
 
 /** discuss = edit, plus the web. */
 export type ToolMode = 'none' | 'read' | 'edit' | 'discuss'
@@ -9,8 +9,8 @@ const WEB = ['WebSearch', 'WebFetch']
 /** These can't change anything. */
 export const SAFE_TOOLS = [...READ, ...WEB]
 export const ALL_TOOLS = [...READ, 'Edit', 'Write', 'Bash', ...WEB]
-/** What Claude may use when tigermilk.yaml doesn't say. Helpers get no tool that writes or runs anything, so they can't get in each other's way. */
-export const TOOLS = { none: [] as string[], read: READ, edit: [...READ, 'Edit', 'Write', 'Bash'], discuss: ALL_TOOLS, helper: SAFE_TOOLS }
+/** What Claude may use when tigermilk.yaml doesn't say. Subagents get no tool that writes or runs anything, so they can't get in each other's way. */
+export const TOOLS = { none: [] as string[], read: READ, edit: [...READ, 'Edit', 'Write', 'Bash'], discuss: ALL_TOOLS, subagent: SAFE_TOOLS }
 
 export interface AgentRequest {
   prompt: string
@@ -36,7 +36,7 @@ export interface AgentRequest {
   /** Pieces of a text as it is written; the whole text still arrives through onLog. */
   onDelta?: (text: string) => void
   /** News of an agent that this one started, by its id; `step` is one more thing it did. */
-  onHelper?: (id: string, news: Partial<Omit<Helper, 'steps'>> & { step?: string }) => void
+  onSubagent?: (id: string, news: Partial<Omit<Subagent, 'steps'>> & { step?: string }) => void
   /** Called as soon as the session id is known, so a crash mid-run can still resume it. */
   onSession?: (id: string) => void
 }
@@ -45,12 +45,12 @@ export interface AgentRequest {
 export interface LiveRequest extends AgentRequest {
   /** The agent asks the human to choose. The choice comes as the next message. */
   onAsk?: (questions: Question[]) => void
-  /** The helpers Claude may start: when, what they are told, what they may use, and how many at once. */
-  helpers?: { description: string; prompt: string; tools: string[]; max: number }
+  /** The subagents Claude may start: when, what they are told, what they may use, and how many at once. */
+  subagents?: { description: string; prompt: string; tools: string[]; max: number }
 }
 
 /** What an open agent got at its start and can't be given later. */
-export const liveSetup = (r: LiveRequest) => JSON.stringify([r.system, r.toolNames, r.helpers])
+export const liveSetup = (r: LiveRequest) => JSON.stringify([r.system, r.toolNames, r.subagents])
 
 export interface AgentResult<T = unknown> {
   text: string

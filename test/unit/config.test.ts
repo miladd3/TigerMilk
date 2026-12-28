@@ -104,7 +104,7 @@ test('no rule can make the files that steer TigerMilk boring', () => {
 })
 
 test('every option that is only a comment in the default file works when it is used, with the default value', () => {
-  const on = DEFAULT_YAML.replace(/^(\s*)# (?=(discussion|explain|timeout|merge_method|instructions|discussions|tools):|  (helpers|read|edit|discuss|helper):)/gm, '$1')
+  const on = DEFAULT_YAML.replace(/^(\s*)# (?=(discussion|explain|timeout|merge_method|instructions|discussions|tools):|  (subagents|read|edit|discuss|subagent):)/gm, '$1')
   const { config, problems } = parseConfig(on)
   assert.deepEqual(problems, [])
   const plain = parseConfig(DEFAULT_YAML).config
@@ -124,12 +124,12 @@ test('agents: effort, and one for discussions and for the explanations', () => {
 test('mistakes in the newer sections are reported, and so are names that do not exist', () => {
   const wrong = (yaml: string) => parseConfig(yaml).problems.join('\n')
   assert.match(wrong('tools: { read: [Read, Bash] }'), /tools\.read: expected a list with any of Read, Grep, Glob, WebSearch, WebFetch/)
-  assert.match(wrong('tools: { helper: [Write] }'), /tools\.helper/)
+  assert.match(wrong('tools: { subagent: [Write] }'), /tools\.subagent/)
   assert.match(wrong('verify: { timeout: 10 }'), /verify\.timeout: expected a time like 90s/)
   assert.match(wrong('instructions: [../secret.md]'), /instructions: expected a list of files in this repo/)
   assert.match(wrong('instructions: CLAUDE.md'), /instructions: expected a list/)
   assert.match(wrong('git: { merge_method: fast }'), /git\.merge_method/)
-  assert.match(wrong('discussions: { helpers: 99 }'), /discussions\.helpers/)
+  assert.match(wrong('discussions: { subagents: 99 }'), /discussions\.subagents/)
   assert.match(wrong('agents: { spec: { use: claude, effort: --x } }'), /agents\.spec\.effort/)
   assert.match(wrong('instruction: [CLAUDE.md]'), /tigermilk\.yaml: unknown key instruction/)
   assert.match(wrong('verify: { timout: 10m }'), /verify: unknown key timout/)

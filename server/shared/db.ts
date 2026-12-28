@@ -133,6 +133,8 @@ addColumn('specs', 'draft', 'INTEGER')
 addColumn('approvals', 'message_id', 'INTEGER')
 /** The change a question is about (JSON list of block ids); null for a file or a name. */
 addColumn('ask_threads', 'blocks', 'TEXT')
+/** Subagents were saved under their old name. */
+db.exec("UPDATE discussion_messages SET role = 'subagent' WHERE role = 'helper'")
 
 export const now = () => new Date().toISOString()
 

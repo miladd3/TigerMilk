@@ -69,7 +69,7 @@ function inbox() {
 function open(id: number, req: LiveRequest): Live {
   const { messages, push } = inbox()
   const own = req.toolNames ?? TOOLS[req.tools]
-  const max = req.helpers?.max
+  const max = req.subagents?.max
   const tools = max ? [...own, 'Agent'] : own
   const model = modelOf('claude', req)
   // query() starts the CLI right away, which fills in `proc`.
@@ -82,14 +82,14 @@ function open(id: number, req: LiveRequest): Live {
       // No TigerMilk secrets, and nothing that goes on by itself after the reply.
       env: {
         ...safeEnv(), CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
-        // No built-in helpers: they can write. The limit counts all tools that run side by side.
+        // No built-in subagents: they can write. The limit counts all tools that run side by side.
         CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS: '1', ...(max ? { CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY: String(max) } : {}),
       },
-      agents: req.helpers && { helper: { description: req.helpers.description, prompt: req.helpers.prompt, tools: req.helpers.tools } },
-      // `fork`, a copy of the main agent with all its tools, is there even without the built-in helpers.
+      agents: req.subagents && { subagent: { description: req.subagents.description, prompt: req.subagents.prompt, tools: req.subagents.tools } },
+      // `fork`, a copy of the main agent with all its tools, is there even without the built-in subagents.
       hooks: { PreToolUse: [{ matcher: 'Agent', hooks: [async (i) => {
-        if (i.hook_event_name !== 'PreToolUse' || (i.tool_input as { subagent_type?: string }).subagent_type === 'helper') return {}
-        return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Only the type "helper" is available here.' } }
+        if (i.hook_event_name !== 'PreToolUse' || (i.tool_input as { subagent_type?: string }).subagent_type === 'subagent') return {}
+        return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Only the type "subagent" is available here.' } }
       }] }] },
       // The same limits as a run (claudeArgs).
       settingSources: [],

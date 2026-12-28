@@ -1,5 +1,5 @@
 // Codex for a live talk: one `codex app-server` stays open per discussion, as claude-live.ts does for Claude.
-// What it does with messages, stops, questions and helpers: docs/notes/codex-live.md.
+// What it does with messages, stops, questions and subagents: docs/notes/codex-live.md.
 import { randomUUID } from 'node:crypto'
 import * as usage from './usage.ts'
 import { stopped } from './claude.ts'
@@ -34,7 +34,7 @@ const IDLE_MS = 10 * 60_000
 const STOP_GRACE_MS = 5000
 
 async function open(id: number, req: LiveRequest): Promise<Live> {
-  // Its helpers get the main agent's right to write, and nothing can take that away, so it works alone.
+  // Its subagents get the main agent's right to write, and nothing can take that away, so it works alone.
   const rpc = startServer(req.cwd, { detached: true, args: ['-c', 'agents.enabled=false'] })
   track(rpc.proc)
   const live: Live = { rpc, threadId: '', setup: liveSetup(req) }
